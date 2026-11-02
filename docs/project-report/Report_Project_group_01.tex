@@ -139,7 +139,7 @@ limitations, and failure cases.
 \label{sec:yolov8}
 
 \noindent For our single-stage detector, we implemented a custom YOLOv8-style architecture, with the neck and detection head following the YOLOv8s configuration. The model uses an ImageNet-pretrained ResNet-50 backbone,
-as described in Section~\ref{sec:fasterrcnn}, providing a common feature-extraction architecture for comparing the two detectors, as required. The following subsections explain the standard
+as described in Section~\ref{sec:fasterrcnn}, providing a common feature-extraction architecture for comparing the two detectors. The following subsections explain the standard
 YOLOv8s architecture and the modifications made for our implementation.
 
 \subsubsection{Understanding the Architecture}
@@ -151,19 +151,19 @@ YOLOv8s architecture and the modifications made for our implementation.
     \label{fig:yolov8architecture}
 \end{figure}
 
-\noindent Figure~\ref{fig:yolov8architecture} illustrates the standard YOLOv8 architecture~\cite{rangeking2023yolov8}, which shall serve as the reference
+\noindent Figure~\ref{fig:yolov8architecture} illustrates the standard YOLOv8 architecture~\cite{rangeking2023yolov8}, which serves as the reference
 design for our implementation. At a high level, the detector comprises three main components:
 \begin{enumerate}
     \item A \textbf{Backbone} for feature extraction.
     \item A \textbf{Neck} for feature fusion.
-    \item A \textbf{Detection head} for bounding box prediction and class classification.
+    \item A \textbf{Detection head} for bounding box prediction and object classification.
 \end{enumerate}
 
 \noindent Given an input image \(\mathbf{x}\in\mathbb{R}^{640\times 640 \times 3}\), the backbone, which we denote by \(\mathcal{B}\), extracts feature maps at three resolutions:
 \[
     \left(C_{3}, C_{4}, C_{5}\right) = \mathcal{B}(\mathbf{x})
 \]
-\noindent Where:
+\noindent where:
 \begin{align*}
     C_{3}&\in \mathbb{R}^{80\times80\times128} \\
     C_{4}&\in\mathbb{R}^{40\times40\times256} \\
@@ -171,7 +171,7 @@ design for our implementation. At a high level, the detector comprises three mai
 \end{align*}
 
 \noindent In our representation above, the dimensions are expressed in the form: \[\text{height}\times\text{width}\times\text{channels}\]
-with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), we can see the downsampling factors \(s_{i}\), \(i\in\left\{3, 4, 5\right\}\), is given as:
+with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), we can see the downsampling factors \(s_{i}\), \(i\in\left\{3, 4, 5\right\}\), are:
 \begin{align*}
     s_{3} &= \frac{640}{80} = 8 \\
     s_{4} &= \frac{640}{40} = 16 \\
@@ -184,7 +184,7 @@ with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), w
 \[
     \left(P_{3}, P_{4}, P_{5}\right) = \mathcal{N}\left(C_{3}, C_{4}, C_{5}\right)
 \]
-\noindent Where the dimension remain unchanged, \(\dim\left(C_{i}\right) = \dim\left(P_{i}\right)\), \(i\in\left\{3,4,5\right\}\). Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, implementation of which shall be discussed in Section~\ref{}. Each output can therefore incorporate both fine spatial detail and broader visual context. 
+\noindent Where the dimension remain unchanged, \(\operatorname{shape}\left(C_{i}\right) = \operatorname{shape}\left(P_{i}\right)\), \(i\in\left\{3,4,5\right\}\). Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, implementation of which shall be discussed in Section~\ref{}. Each output can therefore incorporate both fine spatial detail and broader visual context. 
 
 \noindent Finally, the detection head, denoted by \(\mathcal{H}\), uses these fused feature maps to produce bounding box and class predictions:
 \[
