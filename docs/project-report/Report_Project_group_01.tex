@@ -1,6 +1,8 @@
 \documentclass[11pt, a4paper]{article}
 \usepackage{amsmath, amssymb, amsfonts}
 \usepackage{amsthm}
+\usepackage[numbers, sort&compress]{natbib}
+\renewcommand{\bibsection}{\section{\refname}}
 \usepackage{hyperref}
 \usepackage{graphicx}
 \usepackage{float}
@@ -108,5 +110,94 @@ model architectures, implementation choices, and training
 strategies. Finally, it presents the experimental results,
 compares the two detectors, and analyses their strengths,
 limitations, and failure cases.
+
+\newpage
+
+\section{Project Motivation and Significance}
+\noindent As Computer Engineering and Electrical Engineering students, members of our group have experienced difficulties identifying unfamiliar electronic components. These experiences motivated us to develop a photograph-based detection system to help first-year students recognise common components and prepare for laboratory sessions.
+
+\noindent Our project focuses on three component classes: LEDs, resistors, and capacitors. The intended workflow allows students to photograph their selected components, identify and count the components present, and compare these quantities with the laboratory requirements. This could help students identify missing or excess components before beginning circuit assembly.
+
+\noindent By supporting this preparation process, the system could reduce time spent checking and replacing incorrectly selected components, minimise interruptions during laboratory sessions, and reduce reliance on teaching assistants for routine component checks.
+
+\newpage
+
+\section{Dataset Execution}
+
+\newpage
+
+\section{Methodology \& Implementation}
+
+\newpage
+
+\subsection{Faster R-CNN}
+\label{sec:fasterrcnn}
+
+\newpage
+
+\subsection{YOLOv8}
+\label{sec:yolov8}
+
+\noindent For our single-stage detector, we implemented a custom YOLOv8-style architecture, with the neck and detection head following the YOLOv8s configuration. The model uses an ImageNet-pretrained ResNet-50 backbone,
+as described in Section~\ref{sec:fasterrcnn}, providing a common feature-extraction architecture for comparing the two detectors, as required. The following subsections explain the standard
+YOLOv8s architecture and the modifications made for our implementation.
+
+\subsubsection{Understanding the Architecture}
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.90\textwidth]{images/high-level-architecture-yolov8.jpg}
+    \caption{YOLOv8 architecture}
+    \label{fig:yolov8architecture}
+\end{figure}
+
+\noindent Figure~\ref{fig:yolov8architecture} illustrates the standard YOLOv8 architecture~\cite{rangeking2023yolov8}, which shall serve as the reference
+design for our implementation. At a high level, the detector comprises three main components:
+\begin{enumerate}
+    \item A \textbf{Backbone} for feature extraction.
+    \item A \textbf{Neck} for feature fusion.
+    \item A \textbf{Detection head} for bounding box prediction and class classification.
+\end{enumerate}
+
+\noindent Given an input image \(\mathbf{x}\in\mathbb{R}^{640\times 640 \times 3}\), the backbone, which we denote by \(\mathcal{B}\), extracts feature maps at three resolutions:
+\[
+    \left(C_{3}, C_{4}, C_{5}\right) = \mathcal{B}(\mathbf{x})
+\]
+\noindent Where:
+\begin{align*}
+    C_{3}&\in \mathbb{R}^{80\times80\times128} \\
+    C_{4}&\in\mathbb{R}^{40\times40\times256} \\
+    C_{5}&\in\mathbb{R}^{20\times20\times512}
+\end{align*}
+
+\noindent In our representation above, the dimensions are expressed in the form: \[\text{height}\times\text{width}\times\text{channels}\]
+with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), we can see the downsampling factors \(s_{i}\), \(i\in\left\{3, 4, 5\right\}\), is given as:
+\begin{align*}
+    s_{3} &= \frac{640}{80} = 8 \\
+    s_{4} &= \frac{640}{40} = 16 \\
+    s_{5} &= \frac{640}{20} = 32
+\end{align*}
+
+\noindent These feature maps represent the image at different levels of detail. Finer-resolution maps preserve more information about object positions and boundaries, while deeper, coarser-resolution maps capture more complex visual patterns useful for recognising objects.
+
+\noindent Then, the neck, denoted by \(\mathcal{N}\), combines information across these resolutions to produce three fused feature maps:
+\[
+    \left(P_{3}, P_{4}, P_{5}\right) = \mathcal{N}\left(C_{3}, C_{4}, C_{5}\right)
+\]
+\noindent Where the dimension remain unchanged, \(\dim\left(C_{i}\right) = \dim\left(P_{i}\right)\), \(i\in\left\{3,4,5\right\}\). Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, implementation of which shall be discussed in Section~\ref{}. Each output can therefore incorporate both fine spatial detail and broader visual context. 
+
+\noindent Finally, the detection head, denoted by \(\mathcal{H}\), uses these fused feature maps to produce bounding box and class predictions:
+\[
+    \widehat{Y} = \mathcal{H}\left(P_{3}, P_{4}, P_{5}\right)
+\]
+\noindent Since each spatial location provides one candidate prediction, the three feature maps therefore provide a total of:
+\[
+    80^{2} + 40^{2} + 20^{2} = 8{,}400 \ \text{predictions}
+\]
+
+\newpage
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
 
 \end{document}
