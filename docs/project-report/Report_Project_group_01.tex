@@ -1,0 +1,112 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{amsthm}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usetikzlibrary{positioning, decorations.pathreplacing}
+\usepackage{setspace}
+\usepackage[margin=0.5in]{geometry}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage[ruled, vlined, linesnumbered]{algorithm2e}
+\usepackage{enumitem}
+\SetArgSty{textnormal}
+\SetCommentSty{textit}
+\DontPrintSemicolon
+\SetKwProg{Fn}{Function}{:}{}
+\SetKw{KwDownTo}{downto}
+\SetKw{Break}{break}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+}
+\theoremstyle{definition}
+\newtheorem*{theorem}{\textbf{Theorem}}
+\newtheorem*{corollary}{Corollary}
+\newtheorem*{definition}{Definition}
+\newtheorem*{claim}{\textbf{Claim}}
+\newtheorem*{lemma}{Lemma}
+\newtheorem*{example}{Example}
+\newtheorem*{remark}{Remark}
+\setlength{\parskip}{0.7em}
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    \thispagestyle{empty}
+
+    \vspace*{1cm}
+
+    {\Large EE3703\par}
+    \vspace{0.4cm}
+    {\Large Group Project Report\par}
+
+    \vspace{2cm}
+
+    \rule{\textwidth}{0.5pt}
+    \vspace{0.6cm}
+
+    {\huge\bfseries Electronic Component Detection\par}
+
+    \vspace{0.6cm}
+
+    {\Large A Comparison of Faster R-CNN and YOLO\par}
+
+    \vspace{0.6cm}
+    \rule{\textwidth}{0.5pt}
+
+    \vspace{1.5cm}
+
+    {\Large\bfseries Project Group 01\par}
+
+    \vspace{0.8cm}
+
+    \begin{tabular}{ll}
+        \textbf{Name} & \textbf{Student ID} \\[0.3cm]
+        Asher Tan Shih & Student ID \\
+        Choy Wayne    & A0281123R    \\
+        Liu Jiaquan   & Student ID         \\
+        Saiful Imran   & Student ID         \\
+    \end{tabular}
+
+    \vfill
+
+    {\large Academic Year 2026/2027, Semester 1\par}
+
+    \vspace{1cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Overview}
+
+\noindent This report presents the implementation and evaluation
+of two object detection architectures for detecting electronic
+components:
+\begin{enumerate}
+    \item Two-stage detector: Faster R-CNN.
+    \item Single-stage detector: YOLO.
+\end{enumerate}
+
+\noindent The project focuses on detecting LEDs, resistors, and
+capacitors using a dataset combining publicly available images
+with original photographs collected by our group. The two
+architectures are compared in terms of detection performance
+and computational efficiency.
+
+\medskip
+
+\noindent The report first describes the dataset collection,
+annotation, and preprocessing procedures. It then details the
+model architectures, implementation choices, and training
+strategies. Finally, it presents the experimental results,
+compares the two detectors, and analyses their strengths,
+limitations, and failure cases.
+
+\end{document}
