@@ -128,6 +128,126 @@ limitations, and failure cases.
 
 \section{Methodology \& Implementation}
 
+\subsection{The Backbone}
+\label{sec:resnet50}
+
+\noindent Our custom Faster R-CNN and YOLOv8-style detectors both use an ImageNet-pretrained ResNet-50~\cite{he2016deep} backbone for feature extraction. 
+Using the same backbone architecture provides a common feature-extraction basis for comparing the two detection approaches. ResNet-50 produces hierarchical feature maps 
+at progressively lower spatial resolutions, which are passed to the respective detectors for feature fusion, object localisation and classification. 
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/resnetarch.png}
+    \caption{ResNet Architecture}
+    \label{fig:resnetarch}
+\end{figure}
+
+\noindent Figure~\ref{fig:resnetarch} is reproduced from He et al.~\cite{he2016deep}, presenting the different ResNet configurations. As the name suggests, we are using the 50-layer configuration, which comprises an 
+initial convolution and max-pooling operation followed by four residual stages, which are \texttt{conv2\_x}, \texttt{conv3\_x}, \texttt{conv4\_x} and \texttt{conv5\_x}. As shown in Figure~\ref{fig:resnetarch}, for our 
+50-layer architecture, these stage consists of 3, 4, 6 and 3 residual blocks respectively. For simplicity, we shall denote their output feature maps by \(C_{2}\), \(C_{3}\), \(C_{4}\) and \(C_{5}\) in the following subsections.
+
+\noindent The spatial dimensions in Figure~\ref{fig:resnetarch}
+correspond to the $224\times224$ input used for ImageNet
+classification in the original paper. For our $640\times640$
+input images, the stage outputs are:
+\begin{align*}
+    C_2 &\in \mathbb{R}^{160\times160\times256}, \quad C_3 \in \mathbb{R}^{80\times80\times512}\\
+    C_4 &\in \mathbb{R}^{40\times40\times1024}, \quad C_5 \in \mathbb{R}^{20\times20\times2048}\\
+\end{align*}
+\noindent With the dimensions expressed as:
+\[
+    \text{height}\times\text{width}\times\text{channels}
+\]
+\noindent with the batch dimension omitted. The final average-pooling and classification layers are omitted, allowing the stage outputs to be used by the detector-specific feature-fusion networks.
+
+\noindent Figure~\ref{fig:resnet_features} summarises the flow of an input image through the ResNet-50 backbone. Each residual stage produces a feature map, as explained previously. As processing progresses, spatial
+resolution decreases while the number of channels increases, producing a hierarchy of features with different levels of spatial detail and semantic information.
+
+\newpage
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        stage/.style={
+            draw,
+            rounded corners=2pt,
+            fill=blue!7,
+            text width=2.15cm,
+            minimum height=1.25cm,
+            align=center,
+            inner sep=4pt
+        },
+        feature/.style={
+            draw,
+            rounded corners=2pt,
+            fill=orange!10,
+            text width=2.15cm,
+            minimum height=1.25cm,
+            align=center,
+            inner sep=4pt,
+            font=\footnotesize
+        },
+        flow/.style={->, thick},
+        output/.style={->, thick, dashed}
+    ]
+
+    % Main feature-extraction pathway
+    \node[stage, text width=1.2cm, fill=gray!10]
+        (input) {Input\\[2pt]$640\times640$\\RGB};
+
+    \node[stage, text width=1.65cm, right=3mm of input]
+        (stem) {Initial conv\\$+$\\max pooling};
+
+    \node[stage, right=3mm of stem]
+        (stage2) {\texttt{conv2\_x}\\[3pt]3 residual blocks};
+
+    \node[stage, right=3mm of stage2]
+        (stage3) {\texttt{conv3\_x}\\[3pt]4 residual blocks};
+
+    \node[stage, right=3mm of stage3]
+        (stage4) {\texttt{conv4\_x}\\[3pt]6 residual blocks};
+
+    \node[stage, right=3mm of stage4]
+        (stage5) {\texttt{conv5\_x}\\[3pt]3 residual blocks};
+
+    \draw[flow] (input) -- (stem);
+    \draw[flow] (stem) -- (stage2);
+    \draw[flow] (stage2) -- (stage3);
+    \draw[flow] (stage3) -- (stage4);
+    \draw[flow] (stage4) -- (stage5);
+
+    % Feature maps extracted at the end of each stage
+    \node[feature, below=9mm of stage2]
+        (c2) {$C_2$\\[3pt]
+              $160\times160\times256$\\[2pt]
+              Stride 4};
+
+    \node[feature, below=9mm of stage3]
+        (c3) {$C_3$\\[3pt]
+              $80\times80\times512$\\[2pt]
+              Stride 8};
+
+    \node[feature, below=9mm of stage4]
+        (c4) {$C_4$\\[3pt]
+              $40\times40\times1024$\\[2pt]
+              Stride 16};
+
+    \node[feature, below=9mm of stage5]
+        (c5) {$C_5$\\[3pt]
+              $20\times20\times2048$\\[2pt]
+              Stride 32};
+
+    \draw[output] (stage2) -- (c2);
+    \draw[output] (stage3) -- (c3);
+    \draw[output] (stage4) -- (c4);
+    \draw[output] (stage5) -- (c5);
+
+    \end{tikzpicture}
+    \caption{ResNet-50 feature-extraction stages for our \(640\times 640\) input}
+    \label{fig:resnet_features}
+\end{figure}
+
 \newpage
 
 \subsection{Faster R-CNN}
@@ -139,11 +259,11 @@ limitations, and failure cases.
 \label{sec:yolov8}
 
 \noindent For our single-stage detector, we implemented a custom YOLOv8-style architecture, with the neck and detection head following the YOLOv8s configuration. The model uses an ImageNet-pretrained ResNet-50 backbone,
-as described in Section~\ref{sec:fasterrcnn}, providing a common feature-extraction architecture for comparing the two detectors. The following subsections explain the standard
+as described in Section~\ref{sec:resnet50}, providing a common feature-extraction backbone architecture for both detectors, hence allowing for a common basis for comparing their detection approaches. The following subsections explain the standard
 YOLOv8s architecture and the modifications made for our implementation.
 
 \subsubsection{Understanding the Architecture}
-
+\label{sec:understandingthearch}
 \begin{figure}[h!]
     \centering
     \includegraphics[width=0.90\textwidth]{images/high-level-architecture-yolov8.jpg}
@@ -163,15 +283,14 @@ design for our implementation. At a high level, the detector comprises three mai
 \[
     \left(C_{3}, C_{4}, C_{5}\right) = \mathcal{B}(\mathbf{x})
 \]
-\noindent where:
+\noindent For the standard YOLOv8s backbone, these feature maps have the following dimensions:
 \begin{align*}
     C_{3}&\in \mathbb{R}^{80\times80\times128} \\
     C_{4}&\in\mathbb{R}^{40\times40\times256} \\
     C_{5}&\in\mathbb{R}^{20\times20\times512}
 \end{align*}
 
-\noindent In our representation above, the dimensions are expressed in the form: \[\text{height}\times\text{width}\times\text{channels}\]
-with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), we can see the downsampling factors \(s_{i}\), \(i\in\left\{3, 4, 5\right\}\), are:
+\noindent Given the dimensions of input \(\mathbf{x}\), we can see that the downsampling factors \(s_{i}\), \(i\in\left\{3, 4, 5\right\}\), are:
 \begin{align*}
     s_{3} &= \frac{640}{80} = 8 \\
     s_{4} &= \frac{640}{40} = 16 \\
@@ -184,7 +303,12 @@ with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), w
 \[
     \left(P_{3}, P_{4}, P_{5}\right) = \mathcal{N}\left(C_{3}, C_{4}, C_{5}\right)
 \]
-\noindent Where the dimension remain unchanged, \(\operatorname{shape}\left(C_{i}\right) = \operatorname{shape}\left(P_{i}\right)\), \(i\in\left\{3,4,5\right\}\). Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, implementation of which shall be discussed in Section~\ref{}. Each output can therefore incorporate both fine spatial detail and broader visual context. 
+\noindent In the standard YOLOv8s architecture, the final neck outputs have the same spatial dimensions and channel counts as the corresponding backbone outputs:
+\[
+    \operatorname{shape}(P_i) = \operatorname{shape}(C_i),
+    \qquad i\in\{3,4,5\}.
+\]
+Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, the implementation of which shall be discussed in Section~\ref{}. Each output can therefore incorporate both fine spatial detail and broader visual context. 
 
 \noindent Finally, the detection head, denoted by \(\mathcal{H}\), uses these fused feature maps to produce bounding box and class predictions:
 \[
@@ -192,8 +316,194 @@ with the batch dimension omitted. Given the dimension of input \(\mathbf{x}\), w
 \]
 \noindent Since each spatial location provides one candidate prediction, the three feature maps therefore provide a total of:
 \[
-    80^{2} + 40^{2} + 20^{2} = 8{,}400 \ \text{predictions}
+    80^{2} + 40^{2} + 20^{2} = 8{,}400 \ \text{candidate predictions}
 \]
+
+\newpage
+
+\subsubsection{Reusable Building Blocks}
+\label{sec:reusablebuildingblocks}
+
+\noindent Our implementation uses three reusable building blocks, which are:
+\begin{itemize}
+    \item The \nameref{sec:convolutionblock}.
+    \item The \nameref{sec:bottleneckblock}.
+    \item The \nameref{sec:c2fblock}.
+\end{itemize}
+\noindent These blocks support channel adaptation, feature extraction and feature fusion across different parts of the detector. In this subsection, we shall present these blocks, along with their Python implementations.
+
+\newpage
+
+\paragraph{Convolution Block}
+\label{sec:convolutionblock}
+As shown in Figure~\ref{fig:conv_block_structure}, our convolution block takes in an input \(\mathbf{x}\), applies a 2D convolution, batch normalisation and a Sigmoid Linear Unit (SiLU) activation in sequence, producing an output \(\mathbf{y}\).
+
+\begin{figure}[h!]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        operation/.style={
+            draw,
+            rounded corners=2pt,
+            text width=2.5cm,
+            minimum height=1.1cm,
+            align=center,
+            inner sep=4pt
+        },
+        flow/.style={->, thick},
+        node distance=7mm
+    ]
+        \node (input) {Input $\mathbf{x}$};
+
+        \node[operation, fill=blue!10, right=of input]
+            (conv) {2D Convolution\\
+                    \texttt{Conv2d}};
+
+        \node[operation, fill=orange!12, right=of conv]
+            (bn) {Batch Normalisation\\
+                  \texttt{BatchNorm2d}};
+
+        \node[operation, fill=green!10, right=of bn]
+            (silu) {SiLU Activation\\
+                    \texttt{SiLU}};
+
+        \node[right=of silu] (output) {Output $\mathbf{y}$};
+
+        \draw[flow] (input) -- (conv);
+        \draw[flow] (conv) -- (bn);
+        \draw[flow] (bn) -- (silu);
+        \draw[flow] (silu) -- (output);
+    \end{tikzpicture}
+    \caption{Structure of the reusable \texttt{Conv} block.}
+    \label{fig:conv_block_structure}
+\end{figure}
+\noindent Mathematically, the block computes:
+\[
+    \mathbf{y} = \operatorname{Conv}\left(\mathbf{x}\right) = \operatorname{SiLU}\left(\operatorname{BN}\left(\operatorname{Conv2d}\left(\mathbf{x}\right)\right)\right)
+\]
+\noindent Where SiLU is given by:
+\[
+    \operatorname{SiLU}(x) = x\cdot\sigma\left(x\right) = \frac{x}{1+e^{-x}}
+\]
+\noindent allowing gradients for negative inputs, which slightly mitigates the dying ReLU problem. 
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/conv-block.png}
+    \caption{Python implementation of \texttt{Conv}}
+    \label{fig:conv-block}
+\end{figure}
+
+\noindent The Python implementation of the \texttt{Conv} block is displayed in Figure~\ref{fig:conv-block}. We construct this block using PyTorch's \texttt{nn.Conv2d}~\cite{pytorch_conv2d}, \texttt{nn.BatchNorm2d}~\cite{pytorch_batchnorm2d} and \texttt{nn.SiLU}~\cite{pytorch_silu}. Notably, we disable the convolutional bias (\texttt{bias=False}) since the subsequent 
+batch normalisation layer already includes a learnable shift. For the odd-sized kernels used in our implementation, padding is set to \(\left\lfloor\frac{k}{2}\right\rfloor\) for kernel size \(k\) as this preserves the spatial dimensions when the stride is \(1\) and halves the even spatial dimensions when stride is 2.
+
+\newpage
+
+\paragraph{Bottleneck Block}
+\label{sec:bottleneckblock}
+The \texttt{Bottleneck} block applies two consecutive \nameref{sec:convolutionblock} blocks, each with a \(3\times 3\) kernel, stride 1, padding 1. As mentioned in the implementation of the \nameref{sec:convolutionblock}, 
+this configuration preserves the spatial spatial dimensions. For an input \(\mathbf{x}\in\mathbb{R}^{H\times W\times c}\), the transformed features are:
+\[
+    F(\mathbf{x}) = \operatorname{Conv}_{2}\left(\operatorname{Conv}_{1}\left(\mathbf{x}\right)\right)
+\]
+\noindent Where \(\operatorname{Conv}_{2}\) and \(\operatorname{Conv}_{1}\) are separate instances of the convolution block, each with their own learned parameters.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/bottleneck-block.png}
+    \caption{Python implementation of \texttt{Bottleneck}}
+    \label{fig:bottleneckblock}
+\end{figure}
+
+\noindent Figure~\ref{fig:bottleneckblock} displays the Python implementation of the \texttt{Bottleneck} block, which is constructed using the \texttt{Conv} block as shown in Figure~\ref{fig:conv-block}. Notably, we observe that for both \texttt{Conv} instances, the input and output channel dimensions are equal, meaning that the channel dimension is preserved as well, along with the spatial dimensions. Further, we observe an optional shortcut, where the output \(\mathbf{y}\) of this \texttt{Bottleneck} block can be expressed mathematically as:
+\[
+    \mathbf{y} = \operatorname{Bottleneck}\left(\mathbf{x}\right) = \begin{cases}
+        \mathbf{x} + F(\mathbf{x}), & \text{with shortcut enabled} \\
+        F(\mathbf{x}), & \text{otherwise}
+    \end{cases}
+\]
+\noindent The addition of the input is allowed since spatial and channel dimensions remain unchanged throughout the block, where the shortcut provides a direct path for information and gradients, allowing the convolutional branch to learn a residual modification to the input. 
+
+\noindent In our neck, the Bottleneck shortcuts within
+the C2f modules are disabled, consistent with the standard
+YOLOv8 neck configuration. Consequently, these Bottleneck
+blocks produce:
+\[
+    \mathbf{y} = F(\mathbf{x}).
+\]
+\newpage
+
+\paragraph{C2f Block}
+\label{sec:c2fblock}
+The \texttt{C2f} block combines features that pass through different number of Bottleneck blocks. In our detector, it is used in both the top-down and bottom-up paths of the neck to process concatenated feature maps. 
+Its operations consists of an initial channel projection, channel splitting, sequential Bottleneck processing, concatenation and a final channel projection.
+
+\begin{algorithm}[H]
+    \caption{\textsc{C2fForward}\(\left(\mathbf{x}, c_{\text{out}}, n\right)\)}
+    \label{alg:c2f}
+    \(h\gets \left\lfloor\frac{c_{\text{out}}}{2}\right\rfloor\), \(c_{\text{in}}\gets\operatorname{Channels}(\mathbf{x})\)\;
+    \BlankLine
+    \(\mathbf{u}\gets
+    \operatorname{Conv}_{\text{in}}
+    \left(c_{\text{in}},2h,\mathbf{x}\right)\)\;
+    \((\mathbf{z}_0,\mathbf{z}_1)\gets
+    \operatorname{SplitChannels}(\mathbf{u},2)\)\;
+    \(\mathcal{L}\gets[\mathbf{z}_0,\mathbf{z}_1]\)\;
+    \BlankLine
+    \(\mathbf{v}\gets\mathbf{z}_1\)\;
+    \For{\(j\gets1\) \KwTo \(n\)}{
+        \(\mathbf{v}\gets
+        \operatorname{Bottleneck}_j(\mathbf{v})\)\;
+        Append \(\mathbf{v}\) to \(\mathcal{L}\)\;
+    }
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}(\mathcal{L})\)\;
+    \(\mathbf{y}\gets
+    \operatorname{Conv}_{\text{out}}
+    \left((n+2)h,c_{\text{out}},\mathbf{z}\right)\)\;
+    \BlankLine
+    \Return{\(\mathbf{y}\)}\;
+\end{algorithm}
+
+\noindent Algorithm~\ref{alg:c2f} shows the process. Here, $\operatorname{Conv}(a,b,\mathbf{x})$
+denotes a convolution block configured with $a$ input
+channels and $b$ output channels, applied to $\mathbf{x}$.
+Both convolution blocks use a $1\times1$ kernel and
+stride 1. Each Bottleneck preserves $h$ channels,
+and concatenation is performed along the channel dimension.
+
+\noindent The list $\mathcal{L}$ retains the two initial
+split feature maps and the output of each of the $n$
+Bottleneck blocks. Since each retained map contains $h$
+channels, their concatenation produces $(n+2)h$ channels.
+The final convolution block combines these features
+and projects them to $c_{\text{out}}$ channels, while
+preserving the input's spatial dimensions.
+
+\noindent The corresponding code for Algorithm~\ref{alg:c2f} is implemented in Python as shown in Figure~\ref{fig:c2fblock}, using the \nameref{sec:convolutionblock}, \nameref{sec:bottleneckblock} discussed previously.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \begin{tabular}{c}
+        \includegraphics[width=0.9\textwidth]{images/c2f2.png} \\
+        \includegraphics[width=0.9\textwidth]{images/c2f1.png}
+    \end{tabular}
+    \caption{Python implementation of \texttt{C2f}}
+    \label{fig:c2fblock}
+\end{figure}
+
+\newpage
+
+\subsubsection{Backbone Adaptation}
+\label{sec:yolov8-backbone}
+
+\noindent As mentioned in Section~\ref{sec:yolov8}, our implementation replaces the standard YOLOv8s backbone with the Imagenet-pretrained ResNet-50 described in Section~\ref{sec:resnet50}. Of the four
+residual-stage outputs, we supply \(C_{3}\), \(C_{4}\) and \(C_{5}\) to the neck, corresponding to a downsampling factor of \(8\), \(16\) and \(32\) respectively. 
+
+\noindent These selected feature maps have the same spatial resolution as those used by standard YOLOv8s, as can be seen in Figure~\ref{fig:resnet_features}, however, these feature map contains 
+512, 1024, and 2048 channels respectively, whereas the required in standard YOLOv8s is 128, 256 and 512 as in Section~\ref{sec:understandingthearch}. To resolve this, we introduce three channel-reduction blocks at 
+the beginning of each neck. 
 
 \newpage
 
