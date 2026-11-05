@@ -682,7 +682,7 @@ to match the spatial dimensions of \(T_{4}\), before concatenating and processin
     }
 \]
 
-\medskip
+\bigskip
 
 \noindent For both the \nameref{sec:topdown} and \nameref{sec:bottomupfeaturefusion} all the \nameref{sec:c2fblock}s contain one \nameref{sec:bottleneckblock} with the shortcut disabled. Putting it all together, the top-down and bottom-up paths produce the three neck outputs:
 \[
@@ -690,7 +690,581 @@ to match the spatial dimensions of \(T_{4}\), before concatenating and processin
     P_4\in\mathbb{R}^{40\times40\times256},\qquad
     P_5\in\mathbb{R}^{20\times20\times512}
 \]
-\noindent Which are exactly the outputs returned by Algorithm~\ref{alg:featurefusionneck}.
+\noindent Which are exactly the outputs returned by Algorithm~\ref{alg:featurefusionneck}. 
+
+\noindent The corresponding Python code implementation of Algorithm~\ref{alg:featurefusionneck} is displayed in Figure~\ref{fig:featurefusionneck}, where we observe the use of 
+our \nameref{sec:convolutionblock}, \nameref{sec:c2fblock} as required. As in the code, we are using Pytorch's \texttt{nn.Upsample}~\cite{pytorch_upsample} for the upsampling operations as described in the \nameref{sec:featurefusionneck} implementation.
+Further, the adapted feature maps, \(R_{3}\), \(R_{4}\) and \(R_{5}\) as mentioned in Section~\ref{sec:yolov8-backbone} are directly obtained in Figure~\ref{fig:featurefusionneck} as \texttt{self.reduce\_c3}, \texttt{self.reduce\_c4} and \texttt{self.reduce\_c5} respectively.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \begin{tabular}{c}
+        \includegraphics[width=0.9\textwidth]{images/fusion1.png} \\
+        \includegraphics[width=0.9\textwidth]{images/fusion2.png}
+    \end{tabular}
+    \caption{Python implementation of the Feature Fusion Neck}
+    \label{fig:featurefusionneck}
+\end{figure}
+
+\newpage
+
+\subsubsection{Detection Head}
+\label{sec:yolov8head}
+
+\noindent Following the canonical YOLOv8 architecture from Figure~\ref{fig:yolov8architecture}, the detection head receives the three fused feature maps: 
+\[
+    P_3\in\mathbb{R}^{80\times80\times128},\qquad
+    P_4\in\mathbb{R}^{40\times40\times256},\qquad
+    P_5\in\mathbb{R}^{20\times20\times512}
+\]
+\noindent produced by the \nameref{sec:featurefusionneck}. For simplicity, in the following subsections, we shall denote the feature maps by an index \(i\), where \(P_{i}\in\mathbb{R}^{H_{i}\times W_{i}\times c_{i}}\) for \(i\in\left\{3, 4, 5\right\}\). At each spatial resolution, the head applies two separate branches, which are namely:
+\begin{enumerate}
+    \item \textbf{Bounding-box regression}: Predicts distributions for the distances from the center of each grid cell to the left, top, right and bottom edges of a bounding box. These distributions are then used to obtain the predicted box coordinates.
+    \item \textbf{Classification}: For our case, this branch produces three class logits at each grid cell, one for each component class:
+        \begin{enumerate}[label=\alph*)]
+            \item LED 
+            \item Resistor 
+            \item Capacitor
+        \end{enumerate}
+\end{enumerate}
+
+\noindent We shall detail the formulation and implementation of these branches in the following paragraphs, following YOLOv8s detection-head design.
+
+\paragraph{Bounding-Box Regression} 
+\label{sec:bboxregression}
+For each of the feature maps, the bounding-box regression branch applies two consecutive \nameref{sec:convolutionblock}s, followed by a final \(1\times 1\) convolution. The first two blocks serve as a feature extractor, while the final convolution produces the bounding-box distribution logits.
+
+\noindent Rather than predicting four bounding-box coordinates, our branch produces four groups of logits, which corresponds to the distances from the grid-cell centre to the left, top, right and bottom edges of the box.
+Each group consists of \(K=16\) logits, corresponding to distance bins numbered \(0,\ldots,15\). Consequently, we get that the number of output channels per spatial location for this branch is:
+\[
+    4K = 4(16) = 64
+\]
+
+\noindent In our implementation, both of our \nameref{sec:convolutionblock}s are configured with 64 output channels, a \(3\times3\) kernel and stride 1. As described in Section~\ref{sec:convolutionblock}, the padding here is therefore 1, and this configuration preserves the spatial dimensions.
+
+\noindent For an input feature map \(P_{i}\), the two blocks compute:
+\begin{align*}
+    U_i &=
+    \operatorname{Conv}_{i,1}^{\text{bbox}}(c_i,64,P_i)
+    \in\mathbb{R}^{H_i\times W_i\times64}, \\
+    V_i &=
+    \operatorname{Conv}_{i,2}^{\text{bbox}}(64,64,U_i)
+    \in\mathbb{R}^{H_i\times W_i\times64}.
+\end{align*}
+\noindent Subsequently, we apply a \(1\times 1\) convolution using Pytorch's \texttt{nn.Conv2d}~\cite{pytorch_conv2d}, denoted by \(\operatorname{Conv2d}\), with a stride of 1 and padding of 0 to obtain the output:
+\[
+    Z_{i} = \operatorname{Conv2d}_{i, \text{out}}^{\text{bbox}}\left(64, 64, V_{i}\right)\in\mathbb{R}^{H_{i}\times W_{i}\times 64}
+\]
+\noindent \textcolor{magenta}{Note: This final operation is a vanilla PyTorch convolution, and does not include the batch normalisation and SiLU as introduced in our implemented convolution blocks.}
+
+\medskip
+\noindent Thus, applying the regression branches to the three neck output produces:
+\[
+    Z_3\in\mathbb{R}^{80\times80\times64},\qquad
+    Z_4\in\mathbb{R}^{40\times40\times64},\qquad
+    Z_5\in\mathbb{R}^{20\times20\times64}
+\]
+\noindent Where each output uses a separate regression branch with its own learned parameters.
+
+\noindent Now, at any singular spatial location, we organise the 64 logits into four vectors, 
+\[
+    \mathbf{z} = \begin{bmatrix}
+        \mathbf{z}_{l} \\ \mathbf{z}_{t} \\ \mathbf{z}_{r} \\ \mathbf{z}_{b}
+    \end{bmatrix} = \begin{bmatrix}
+        \underbrace{z_{l, 0}, \dots, z_{l, 15}}_{\text{Left}}, \underbrace{z_{t,0},\dots, z_{t,15}}_{\text{Top}}, \underbrace{z_{r,0},\dots, z_{r,15}}_{\text{Right}}, \underbrace{z_{b,0},\dots, z_{b,15}}_{\text{Bottom}} 
+    \end{bmatrix}^{\top} \in \mathbb{R}^{64}
+\]
+\noindent denoted as \(\mathbf{z}_{l}\), \(\mathbf{z}_{t}\), \(\mathbf{z}_{r}\) and \(\mathbf{z}_{b}\) for the left, top, right and bottom edge distances respectively. These are raw logits, therefore, we first convert the values into probability distributions before the distances can be calculated.
+
+\noindent For the edge \(E\in\left\{l, t, r, b\right\}\), we apply the the softmax function defined as:
+\[
+    \operatorname{Softmax}\left(z_{i}\right) = \frac{e^{z_{i}}}{\sum_{j=1}^{n}e^{z_{j}}}
+\]
+\noindent over the 16 logits. The probability assigned to distance bin \(k\in\left[0, 15\right]\) is therefore:
+\[
+    p_{E, k} = \operatorname{Softmax}\left(z_{E, k}\right) = \frac{e^{z_{E, k}}}{\sum_{j=0}^{15}e^{z_{E, j}}}\in\left[0,1\right]
+\]
+\noindent We then obtain the predicted distance for each edge by taking the weighted sum/expected value of its distribution:
+\[
+    \boxed{\hat{d}_{E} = \sum_{k=0}^{15}k\cdot p_{E, k}}
+\]
+\noindent From which the left, top, right and bottom predicted distances are represented as:
+\[
+    \hat{d}_l,\hat{d}_t,\hat{d}_r,\hat{d}_b
+\]
+\noindent These distances are measured in feature-grid units. At level \(i\), multiplying by the corresponding downsampling factor \(s_{i}\) as mentioned in Section~\ref{sec:understandingthearch} converts them into input-image pixels, 
+\[
+    \hat{d}_{E, \text{pixels}} = s_{i}\hat{d}_{E}
+\]
+
+\noindent To obtain the bounding-box coordinates, we first define the reference point from which these distances are measured. For a grid cell at row \(u\) and column \(v\) of feature map \(P_{i}\), using zero-based indexing, its centre is:
+\[
+    \mathbf{a} = \begin{bmatrix}
+        a_{x} \\ a_{y}
+    \end{bmatrix} = \begin{bmatrix}
+        0.5 + v \\ 0.5 + u
+    \end{bmatrix}
+\]
+\noindent In feature-grid units, where the 0.5 offset is added as it places the reference point at the centre of the cell. We shall refer to this point as an \textit{anchor point}. The predicted distances \(\hat{d}_l,\hat{d}_t,\hat{d}_r,\hat{d}_b\) specify how far each
+edge lies from this anchor point. Subtracting the left and top
+distances gives the top-left corner, while adding the right and
+bottom distances gives the bottom-right corner:
+\[
+    \begin{aligned}
+        \hat{x}_{1,\text{grid}} &= a_x - \hat{d}_l,
+        &\qquad
+        \hat{y}_{1,\text{grid}} &= a_y - \hat{d}_t \\
+        \hat{x}_{2,\text{grid}} &= a_x + \hat{d}_r,
+        &\qquad
+        \hat{y}_{2,\text{grid}} &= a_y + \hat{d}_b
+    \end{aligned}
+\]
+\noindent Where the horizontal coordinate (\(x\)) increases towards the right, while the vertical coordinate (\(y\)) increases downwards. We then multiply these coordinates by the corresponding downsampling factor \(s_{i}\) to convert them into
+pixels of the \(640\times 640\) input image:
+\[
+    \boxed{
+        \begin{bmatrix}
+            \hat{x}_1 \\
+            \hat{y}_1 \\
+            \hat{x}_2 \\
+            \hat{y}_2
+        \end{bmatrix}
+        =
+        s_i
+        \begin{bmatrix}
+            a_x - \hat{d}_l \\
+            a_y - \hat{d}_t \\
+            a_x + \hat{d}_r \\
+            a_y + \hat{d}_b
+        \end{bmatrix}
+    }
+\]
+
+\paragraph{Classification}
+\label{sec:yolov8classification}
+
+For each of the feature maps, the classification branch applies two
+consecutive \nameref{sec:convolutionblock}s, followed by a final
+\(1\times1\) convolution. The first two blocks extract features for
+classifying the components, while the final convolution produces
+one logit for each of our three classes: LED, resistor and capacitor.
+
+\noindent In our implementation, both of the
+\nameref{sec:convolutionblock}s are configured with 128 output
+channels, a \(3\times3\) kernel and stride 1. As described in
+Section~\ref{sec:convolutionblock}, the padding is therefore 1,
+and this configuration preserves the spatial dimensions.
+
+\noindent For an input feature map \(P_i\), the two blocks compute:
+\begin{align*}
+    U_i^{\mathrm{cls}}
+    &=
+    \operatorname{Conv}_{i,1}^{\mathrm{cls}}
+    \left(c_i,128,P_i\right)
+    \in\mathbb{R}^{H_i\times W_i\times128}, \\
+    V_i^{\mathrm{cls}}
+    &=
+    \operatorname{Conv}_{i,2}^{\mathrm{cls}}
+    \left(128,128,U_i^{\mathrm{cls}}\right)
+    \in\mathbb{R}^{H_i\times W_i\times128}.
+\end{align*}
+
+\noindent Subsequently, we apply a \(1\times1\) convolution
+using PyTorch's \texttt{nn.Conv2d}~\cite{pytorch_conv2d}, with stride 1 and padding 0,
+to project the 128 channels to three class logits:
+\[
+    Q_i =
+    \operatorname{Conv2d}_{i,\mathrm{out}}^{\mathrm{cls}}
+    \left(128,3,V_i^{\mathrm{cls}}\right)
+    \in\mathbb{R}^{H_i\times W_i\times3}.
+\]
+\noindent As with the final convolution in the \nameref{sec:bboxregression} branch,
+this operation does not include batch normalisation or SiLU,
+allowing it to produce raw logits.
+
+\noindent Thus, applying the classification branches to the three
+neck outputs produces:
+\[
+    Q_3\in\mathbb{R}^{80\times80\times3},\qquad
+    Q_4\in\mathbb{R}^{40\times40\times3},\qquad
+    Q_5\in\mathbb{R}^{20\times20\times3}
+\]
+
+\noindent At any singular spatial location, the three logits
+can be represented by:
+\[
+    \mathbf{q} =
+    \begin{bmatrix}
+        q_{\mathrm{LED}} \\
+        q_{\mathrm{Resistor}} \\
+        q_{\mathrm{Capacitor}}
+    \end{bmatrix}
+    \in\mathbb{R}^{3}.
+\]
+\noindent To obtain the class scores during inference, we apply
+the sigmoid function independently to each logit. For a class
+\(c\in\{\mathrm{LED},\mathrm{Resistor},\mathrm{Capacitor}\}\),
+its score is:
+\[
+    \boxed{
+        p_c = \sigma(q_c) = \frac{1}{1+e^{-q_c}}
+    }
+\]
+\noindent Each score lies between 0 and 1. Unlike the softmax
+used over the distance bins in \nameref{sec:bboxregression},
+these sigmoid scores are computed independently and are not
+required to sum to 1. Consequently, a background location can
+receive low scores for all three component classes.
+
+\noindent Our classification branch therefore requires only
+three output channels, with no additional background class.
+The head also does not include a separate objectness branch, as
+the class scores can be used directly when filtering candidate
+detections during inference.
+
+\paragraph{Combined Head Outputs}
+\label{sec:combinedheadoutputs}
+Following the \nameref{sec:bboxregression} and \nameref{sec:yolov8classification} branches,
+each feature map \(P_i\) produces two
+output tensors:
+\[
+    Z_i\in\mathbb{R}^{H_i\times W_i\times64},
+    \qquad
+    Q_i\in\mathbb{R}^{H_i\times W_i\times3}.
+\]
+\noindent where \(Z_i\) contains the bounding-box distribution logits,
+while \(Q_i\) contains the class logits. To combine predictions
+across the three spatial resolutions, we first flatten the spatial
+dimensions of each output.
+
+\noindent For each feature map, flattening combines the height
+and width dimensions into a single dimension containing
+\(H_iW_i\) spatial locations. Denoting the flattened outputs by
+\(\widetilde{Z}_i\) and \(\widetilde{Q}_i\), we obtain:
+\[
+    \widetilde{Z}_i\in\mathbb{R}^{H_iW_i\times64},
+    \qquad
+    \widetilde{Q}_i\in\mathbb{R}^{H_iW_i\times3}.
+\]
+\noindent Each row therefore corresponds to one grid cell,
+containing its 64 bounding-box distribution logits or three
+class logits respectively.
+
+\noindent Applying this operation to the three levels gives:
+\begin{align*}
+    \widetilde{Z}_3\in\mathbb{R}^{6400\times64},
+    &\qquad
+    \widetilde{Q}_3\in\mathbb{R}^{6400\times3} \\
+    \widetilde{Z}_4\in\mathbb{R}^{1600\times64},
+    &\qquad
+    \widetilde{Q}_4\in\mathbb{R}^{1600\times3} \\
+    \widetilde{Z}_5\in\mathbb{R}^{400\times64},
+    &\qquad
+    \widetilde{Q}_5\in\mathbb{R}^{400\times3}
+\end{align*}
+
+\noindent Subsequently, we then concatenate these outputs along
+the spatial-location dimension, preserving the order
+\(P_3\), \(P_4\), \(P_5\):
+\[
+    Z =
+    \begin{bmatrix}
+        \widetilde{Z}_3 \\
+        \widetilde{Z}_4 \\
+        \widetilde{Z}_5
+    \end{bmatrix}
+    \in\mathbb{R}^{8400\times64},
+    \qquad
+    Q =
+    \begin{bmatrix}
+        \widetilde{Q}_3 \\
+        \widetilde{Q}_4 \\
+        \widetilde{Q}_5
+    \end{bmatrix}
+    \in\mathbb{R}^{8400\times3}.
+\]
+\noindent Where the total number of candidate predictions, \(N\), is given by:
+\[
+    N = 80^2 + 40^2 + 20^2
+      = 6400 + 1600 + 400
+      = 8400.
+\]
+\noindent The same ordering is used for both branches and for
+anchor-point generation. Thus, we have that row \(j\) of \(Z\) and
+row \(j\) of \(Q\) describe the bounding-box distribution and
+class predictions associated with the same anchor point.
+
+\paragraph{Bias Initialisation}
+\label{sec:headbiasinitialisation}
+Before training, we initialise the biases of the final
+\(1\times1\) convolutions in both prediction branches.
+These biases determine the initial contribution to the
+output logits independently of the input features, and
+remain learnable during training.
+
+\noindent For the bounding-box regression branch, all 64
+output biases at each level are initialised to 1.
+Since every distance bin receives the same bias, this
+initialisation does not favour any particular bin.
+When the initial logits are approximately equal, applying
+softmax produces an approximately uniform distribution:
+\[
+    p_{E,k}\approx\frac{1}{16},
+    \qquad
+    E\in\{l,t,r,b\},
+    \quad
+    k\in\{0,\ldots,15\}.
+\]
+\noindent Therefore, we have that the initial predicted distance for each of the edges, \(E\), is approximately:
+\[
+    \hat{d}_{E} \approx \sum_{k=0}^{15}k\cdot\frac{1}{16} = \sum_{k=1}^{15}k\cdot\frac{1}{16} = \frac{1}{16}\cdot \frac{15(15+1)}{2} = \frac{1}{16}\cdot\frac{240}{2} = 7.5
+\]
+\noindent in feature-grid units. Here, we note that the distribution is only
+approximately uniform as the output logits also
+depend on the convolution weights and input features.
+
+\medskip
+
+\noindent For the classification branch, we initialise
+the bias for each class at level \(i\) as:
+\[
+    b_{\mathrm{cls},i}
+    =
+    \ln\left(
+        \frac{5}{n_c(640/s_i)^2}
+    \right),
+\]
+\noindent where \(n_c=3\) is the number of component
+classes, \(s_i\) is the corresponding downsampling factor,
+and \((640/s_i)^2\) is the number of prediction locations
+at that level. This bias initialisation is transcribed from Ultralytics' \texttt{Detect.bias\_init} method~\cite{ultralytics_detect_bias_init}, as shown in Figure~\ref{fig:biasinit}.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/ultralyticsbiasinit.png} 
+    \caption{Ultralytics' \texttt{Detect.bias\_init} method}
+    \label{fig:biasinit}
+\end{figure}
+
+\newpage
+
+\noindent Having described the two prediction branches (\nameref{sec:bboxregression} and \nameref{sec:yolov8classification}),
+their combined outputs (\nameref{sec:combinedheadoutputs}) and bias initialisation (\nameref{sec:headbiasinitialisation}), we now
+present the corresponding Python implementation. For readability, we present selected code excerpts
+illustrating the construction and forward pass of the detection
+head. The complete implementation is provided in the submitted
+\texttt{YOLO\_Project.ipynb}.
+
+\noindent Figure~\ref{fig:constructionofbranches} shows the construction of the regression and classification branches. As seen in the code, we use PyTorch's \texttt{nn.ModuleList}~\cite{pytorch_modulelist} to register three separate branches for each task, one per feature level, as explained in an earlier section.
+Within each branch, \texttt{nn.Sequential}~\cite{pytorch_sequential} applies two instances of our \nameref{sec:convolutionblock}, followed by a final \texttt{nn.Conv2d}~\cite{pytorch_conv2d} layer, as described.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/constructionofbranches.png}
+    \caption{Construction of the detection-head branches}
+    \label{fig:constructionofbranches}
+\end{figure}
+
+\newpage
+
+\noindent Figure~\ref{fig:headforward} implements the operations
+described in \nameref{sec:combinedheadoutputs}. In our code,
+the branch outputs use the ordering
+\(B\times C\times H_i\times W_i\), where \(B\) is the batch size.
+The \texttt{flatten(2)} operation~\cite{pytorch_tensor_flatten}
+combines the height and width dimensions, while
+\texttt{torch.cat(..., dim=2)}~\cite{pytorch_cat}
+concatenates the three feature levels.
+Finally, \texttt{permute(0, 2, 1)}~\cite{pytorch_tensor_permute}
+places the channels last, producing:
+\[
+    \texttt{box\_distributions}
+    \in\mathbb{R}^{B\times8400\times64},
+    \qquad
+    \texttt{cls\_logits}
+    \in\mathbb{R}^{B\times8400\times3}
+\]
+\noindent Where both outputs contain raw logits as previously mentioned.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/headforward.png}
+    \caption{Flattening and concatenation of detection-head outputs}
+    \label{fig:headforward} 
+\end{figure}
+
+\newpage
+
+\subsubsection{Label Assignment and Loss Functions}
+\label{sec:yolov8loss}
+
+\noindent The detection head produces \(8400\) candidate
+predictions per image, while each image generally contains
+far fewer annotated objects. Before computing the training
+loss, we therefore need to determine which candidate
+predictions should be associated with each ground-truth
+object. This process is known as \textit{label assignment}.
+
+\noindent Our implementation uses a task-aligned assigner,
+which considers both the predicted score for the
+ground-truth class and the overlap between the predicted
+and ground-truth bounding boxes. The resulting assignments
+provide the classification and bounding-box targets used
+to train the detector.
+
+\noindent In the following paragraphs, we first introduce
+the bounding-box overlap measures used in our implementation,
+before describing label assignment and the three loss
+components: classification loss, bounding-box regression
+loss and Distribution Focal Loss.
+
+\paragraph{Bounding-Box Overlap}
+\label{sec:bboxoverlap}
+
+Before describing label assignment and the loss functions,
+we first introduce the measures we used to compare predicted
+bounding boxes with ground-truth boxes. Our implementation
+uses \textbf{Intersection over Union} (IoU) and \textbf{Complete IoU} (CIoU).
+
+\medskip
+
+\noindent \textbf{Intersection over Union (IoU).}
+Let the predicted and ground-truth bounding boxes be
+denoted by \(\widehat{{B}}\) and
+\({B}^{\mathrm{gt}}\) respectively.
+IoU measures their overlap by dividing the intersection
+area by the union area:
+\[
+    \boxed{
+        \operatorname{IoU}
+        \left(\widehat{{B}},{B}^{\mathrm{gt}}\right)
+        =
+        \frac{
+            \left|\widehat{{B}}
+            \cap{B}^{\mathrm{gt}}\right|
+        }{
+            \left|\widehat{{B}}
+            \cup{B}^{\mathrm{gt}}\right|
+        } \in [0, 1]
+    }
+\]
+
+\noindent The resulting IoU lies in the interval \([0,1]\), where
+a value of 1 indicates perfectly matching boxes,
+while a value of 0 indicates no overlapping area.
+
+\noindent However, IoU alone does not distinguish between
+different non-overlapping predictions, since they all
+receive a value of 0. To also account for the relative
+positions and proportions of the boxes, we use CIoU.
+
+\medskip
+
+\noindent \textbf{Complete IoU (CIoU).}
+CIoU~\cite{zheng2019distanceiou} extends IoU by subtracting
+two additional penalties: one for the distance between
+the box centres, and another for the difference in
+their aspect ratios:
+\[
+    \boxed{
+        \operatorname{CIoU}
+        =
+        \operatorname{IoU}
+        -
+        \frac{
+            \rho^2\left(
+                \widehat{\mathbf{b}},
+                \mathbf{b}^{\mathrm{gt}}
+            \right)
+        }{c^2}
+        -
+        \alpha v
+    }
+\]
+\noindent We describe these two penalties below.
+
+\begin{enumerate}
+    \item \textbf{Centre-distance penalty.}
+    Let \(\widehat{\mathbf{b}}=(\hat{x}_c,\hat{y}_c)\)
+    and \(\mathbf{b}^{\mathrm{gt}}=(x_c^{\mathrm{gt}},
+    y_c^{\mathrm{gt}})\) denote the centres of the
+    predicted and ground-truth boxes. Their squared
+    Euclidean distance is:
+    \[
+        \rho^2\left(
+            \widehat{\mathbf{b}},\mathbf{b}^{\mathrm{gt}}
+        \right)
+        =
+        (\hat{x}_c-x_c^{\mathrm{gt}})^2
+        +
+        (\hat{y}_c-y_c^{\mathrm{gt}})^2.
+    \]
+    Here, \(c\) is the diagonal length of the smallest
+    axis-aligned rectangle enclosing both boxes.
+    Dividing by \(c^2\) normalises the centre-distance
+    penalty relative to this enclosing rectangle.
+    This term encourages the predicted centre to move
+    towards the ground-truth centre, even when the
+    boxes do not overlap.
+
+    \item \textbf{Aspect-ratio penalty.}
+    Let \(\hat{w},\hat{h}\) denote the predicted box's
+    width and height, and \(w^{\mathrm{gt}},h^{\mathrm{gt}}\)
+    those of the ground-truth box. Their aspect-ratio
+    difference is measured by:
+    \[
+        v =
+        \frac{4}{\pi^2}
+        \left(
+            \arctan\frac{w^{\mathrm{gt}}}{h^{\mathrm{gt}}}
+            -
+            \arctan\frac{\hat{w}}{\hat{h}}
+        \right)^2.
+    \]
+    Identical aspect ratios give \(v=0\). The contribution
+    of this penalty is controlled by:
+    \[
+        \alpha =
+        \frac{v}{(1-\operatorname{IoU})+v}.
+    \]
+    Thus, the term \(\alpha v\) penalises differences
+    in box proportions.
+\end{enumerate}
+
+\noindent A higher CIoU indicates better agreement between
+the predicted and ground-truth boxes. Unlike IoU,
+CIoU can be negative, since the two penalties may
+exceed the overlap score. Our bounding-box regression
+loss therefore uses \(1-\operatorname{CIoU}\), before
+the weighting and normalisation described subsequently.
+
+\medskip
+
+\noindent In our implementation, \texttt{box\_iou}
+computes the pairwise IoU between two sets containing
+\(N_1\) and \(N_2\) boxes, returning a matrix of shape
+\(N_1\times N_2\). This function is used in
+non-maximum suppression and evaluation.
+Our \texttt{complete\_iou} function computes CIoU
+between corresponding box pairs, with broadcasting
+support, and is used in label assignment and the
+bounding-box regression loss.
+
+\noindent During label assignment, negative CIoU values
+are clamped to 0, while the regression loss uses the
+unclamped values. For numerical stability, our code
+uses \(\epsilon=10^{-7}\) in denominators and clamps
+box heights to at least \(\epsilon\) when computing
+aspect ratios. The coefficient \(\alpha\) is computed
+without gradient tracking.
+
+\noindent Both overlap functions are implemented by
+our group using PyTorch tensor operations. The
+corresponding torchvision functions are used only
+as references for numerical checks.
+
 \newpage
 
 \bibliographystyle{IEEEtran}
