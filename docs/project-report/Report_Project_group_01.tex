@@ -1183,7 +1183,7 @@ their aspect ratios:
         \alpha v
     }
 \]
-\noindent We describe these two penalties below.
+\noindent We detail these two penalties below:
 
 \begin{enumerate}
     \item \textbf{Centre-distance penalty.}
@@ -1238,32 +1238,233 @@ the predicted and ground-truth boxes. Unlike IoU,
 CIoU can be negative, since the two penalties may
 exceed the overlap score. Our bounding-box regression
 loss therefore uses \(1-\operatorname{CIoU}\), before
-the weighting and normalisation described subsequently.
+the weighting and normalisation described subsequently. Figures~\ref{fig:iouimplementation} and \ref{fig:ciouimplementation} displays our implementation in Python for the
+IoU and CIoU respectively.
 
-\medskip
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/iouimplementation.png}
+    \caption{Python implementation of IoU}
+    \label{fig:iouimplementation}
+\end{figure}
 
-\noindent In our implementation, \texttt{box\_iou}
-computes the pairwise IoU between two sets containing
-\(N_1\) and \(N_2\) boxes, returning a matrix of shape
-\(N_1\times N_2\). This function is used in
-non-maximum suppression and evaluation.
-Our \texttt{complete\_iou} function computes CIoU
-between corresponding box pairs, with broadcasting
-support, and is used in label assignment and the
-bounding-box regression loss.
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/ciouimplementation.png}
+    \caption{Python implementation of CIoU}
+    \label{fig:ciouimplementation}
+\end{figure}
 
-\noindent During label assignment, negative CIoU values
-are clamped to 0, while the regression loss uses the
-unclamped values. For numerical stability, our code
-uses \(\epsilon=10^{-7}\) in denominators and clamps
-box heights to at least \(\epsilon\) when computing
-aspect ratios. The coefficient \(\alpha\) is computed
-without gradient tracking.
+\newpage
 
-\noindent Both overlap functions are implemented by
-our group using PyTorch tensor operations. The
-corresponding torchvision functions are used only
-as references for numerical checks.
+\paragraph{Task-Aligned Label Assignment}
+\label{sec:taskalignedassignment}
+Our task-aligned assigner determines which candidate predictions
+are responsible for each ground-truth object during training.
+The assignments depend on the current classification and
+bounding-box predictions, and are therefore updated dynamically.
+
+\noindent The procedure consists of the following steps:
+\begin{enumerate}
+    \item \textbf{Candidate selection.}
+    For each ground-truth box, we consider anchor points
+    lying strictly inside its boundaries.
+
+    \item \textbf{Alignment metric.}
+    Candidates are ranked using the metric introduced
+    in Equation~(9) of TOOD~\cite{feng2021tood}:
+    \[
+        t_{gj}
+        =
+        s_{gj}^{\alpha_{\mathrm{T}}}
+        u_{gj}^{\beta_{\mathrm{T}}},
+        \qquad
+        \alpha_{\mathrm{T}}=0.5,\quad
+        \beta_{\mathrm{T}}=6.
+    \]
+    Here, \(g\) indexes a ground-truth object, \(j\) indexes
+    a candidate prediction, and \(s_{gj}\) is the predicted
+    sigmoid score for that object's class. Following
+    Ultralytics' implementation~\cite{ultralytics_taskaligned},
+    our overlap term is:
+    \[
+        u_{gj}
+        =
+        \max\left(
+            \operatorname{CIoU}
+            \left(
+                \widehat{{B}}_j,
+                {B}^{\mathrm{gt}}_g
+            \right),0
+        \right).
+    \]
+    The exponents above are the settings used in our
+    implementation, and the subscript \(\mathrm{T}\) is used for clarity, distinguishing
+    them from the coefficient used in CIoU.
+
+    \item \textbf{Selection and conflict resolution.}
+    We select the top \(k=10\) alignment scores per
+    ground-truth box and retain only valid candidates.
+    If an anchor is selected by multiple objects,
+    the conflict is resolved using the highest overlap
+    score \(u_{gj}\). Unassigned anchors are treated
+    as background.
+
+    \item \textbf{Soft targets.}
+    Let \(\mathcal{P}_g\) denote the positive anchors
+    assigned to object \(g\) after conflict resolution.
+    For each positive anchor, its classification target
+    for the assigned class is:
+    \[
+        \hat{t}_{gj}
+        =
+        \frac{
+            t_{gj}
+        }{
+            \max_{j'\in\mathcal{P}_g}t_{gj'}+\epsilon
+        }
+        \max_{j'\in\mathcal{P}_g}u_{gj'},
+        \qquad \epsilon=10^{-9}.
+    \]
+    All other class targets are zero. These soft targets
+    incorporate localisation quality into classification
+    supervision and also provide the weights for the
+    regression losses.
+\end{enumerate}
+
+\noindent Figure~\ref{fig:taskalignedassignment} displays the a snippet of the Python implementation.
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/taskalignedassignerforward.png}
+    \caption{Snippet of task-aligned label assignment implementation}
+    \label{fig:taskalignedassignment}
+\end{figure}
+
+\newpage
+
+\paragraph{Loss Functions}
+\label{sec:yolov8lossfunctions}
+
+Following label assignment, we compute three loss components, namely:
+classification loss, bounding-box regression loss and
+Distribution Focal Loss (DFL).
+
+\noindent Let \(j\) index the candidate predictions across
+the batch, and let \(y_{jc}\) denote the soft classification
+target for class \(c\), obtained from
+\nameref{sec:taskalignedassignment}. We define each
+candidate's regression weight and the common normalisation
+factor as:
+\[
+    w_j = \sum_{c=1}^{3}y_{jc},
+    \qquad
+    S = \max\left(1,\sum_j w_j\right).
+\]
+\noindent Background candidates have \(w_j=0\).
+The lower bound of 1 prevents division by zero.
+
+\begin{enumerate}
+    \item \textbf{Classification loss.}
+    Binary cross-entropy is computed over all candidates
+    and all three classes:
+    \[
+        \mathcal{L}_{\mathrm{cls}}
+        =
+        -\frac{1}{S}
+        \sum_j\sum_{c=1}^{3}
+        \left[
+            y_{jc}\ln p_{jc}
+            +(1-y_{jc})\ln(1-p_{jc})
+        \right],
+    \]
+    where \(p_{jc}=\sigma(q_{jc})\) is the predicted class
+    score. 
+    % In code, we use PyTorch's
+    % \texttt{nn.BCEWithLogitsLoss}~\cite{pytorch_bcewithlogits},
+    % which accepts raw logits and combines sigmoid with
+    % binary cross-entropy in a numerically stable operation.
+
+    \item \textbf{Bounding-box regression loss.}
+    For the set of positive candidates \(\mathcal{P}\),
+    we use the CIoU measure introduced in
+    \nameref{sec:bboxoverlap}:
+    \[
+        \mathcal{L}_{\mathrm{box}}
+        =
+        \frac{1}{S}
+        \sum_{j\in\mathcal{P}}
+        w_j
+        \left[
+            1-\operatorname{CIoU}
+            \left(
+                \widehat{{B}}_j,
+                {B}^{\mathrm{gt}}_j
+            \right)
+        \right].
+    \]
+    Here, \({B}^{\mathrm{gt}}_j\) is the
+    ground-truth box assigned to candidate \(j\).
+
+    \item \textbf{Distribution Focal Loss.}
+    DFL supervises the predicted distance distributions.
+    For a target edge distance \(d\) in feature-grid units,
+    let \(k_l=\lfloor d\rfloor\) and \(k_r=k_l+1\).
+    Following Equation~(6) of
+    Li et al.~\cite{li2020generalizedfocal}, we compute:
+    \[
+        \operatorname{DFL}(d,\mathbf{p})
+        =
+        -\left[
+            (k_r-d)\ln p_{k_l}
+            +(d-k_l)\ln p_{k_r}
+        \right].
+    \]
+    This encourages probability to be assigned to the two
+    neighbouring bins according to their proximity to \(d\).
+    Our implementation clamps target distances to
+    \([0,14.99]\), ensuring both bin indices remain valid.
+
+    Averaging over the four edges and weighting the
+    positive candidates gives:
+    \[
+        \mathcal{L}_{\mathrm{dfl}}
+        =
+        \frac{1}{S}
+        \sum_{j\in\mathcal{P}}
+        w_j
+        \left[
+            \frac{1}{4}
+            \sum_{E\in\{l,t,r,b\}}
+            \operatorname{DFL}
+            \left(d_{jE},\mathbf{p}_{jE}\right)
+        \right].
+    \]
+\end{enumerate}
+
+\noindent Finally, our implementation combines the three
+components using the following weights:
+\[
+    \boxed{
+        \mathcal{L}
+        =
+        7.5\,\mathcal{L}_{\mathrm{box}}
+        +
+        0.5\,\mathcal{L}_{\mathrm{cls}}
+        +
+        1.5\,\mathcal{L}_{\mathrm{dfl}}
+    }
+\]
+
+\noindent Figure~\ref{fig:yolov8lossimplementation} shows an excerpt from our \texttt{YOLOv8Loss.forward} method. Notably, the classification loss is computed using Pytorch's \texttt{BCEWithLogitsLoss}~\cite{pytorch_bcewithlogits}, while the \texttt{bbox\_loss} function computes the CIoU and DFL components. All three losses share a common normalisation factor and are returned with their respective weight applied.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/yolov8lossimplementation.png}
+    \caption{Python implementation snippet of loss computation}
+    \label{fig:yolov8lossimplementation}
+\end{figure}
 
 \newpage
 
