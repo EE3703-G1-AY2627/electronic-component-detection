@@ -18,3 +18,4 @@ __pycache__/
 # YOLOv8 ignores
 src/yolo/dataset.zip
 yolo-files/dataset.zip
+yolo-files/checkpoints/
