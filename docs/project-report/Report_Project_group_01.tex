@@ -498,12 +498,23 @@ preserving the input's spatial dimensions.
 \subsubsection{Backbone Adaptation}
 \label{sec:yolov8-backbone}
 
-\noindent As mentioned in Section~\ref{sec:yolov8}, our implementation replaces the standard YOLOv8s backbone with the Imagenet-pretrained ResNet-50 described in Section~\ref{sec:resnet50}. Of the four
-residual-stage outputs, we supply \(C_{3}\), \(C_{4}\) and \(C_{5}\) to the neck, corresponding to a downsampling factor of \(8\), \(16\) and \(32\) respectively. 
+\noindent Our implementation replaces the standard YOLOv8s backbone with the ImageNet-pretrained ResNet-50 described in
+Section~\ref{sec:resnet50}. We supply its residual-stage outputs, \(C_{3}, C_{4}\) and \(C_{5}\) to the neck, corresponding to 
+downsampling factors of 8, 16 and 32 respectively.
 
-\noindent These selected feature maps have the same spatial resolution as those used by standard YOLOv8s, as can be seen in Figure~\ref{fig:resnet_features}, however, these feature map contains 
-512, 1024, and 2048 channels respectively, whereas the required in standard YOLOv8s is 128, 256 and 512 as in Section~\ref{sec:understandingthearch}. To resolve this, we introduce three channel-reduction blocks at 
-the beginning of each neck. 
+\noindent These feature maps have the same spatial resolutions as the corresponding outputs of the standard YOLOv8s backbone, 
+but contain 512, 1024 and 2048 channels respectively. To match the mentioned 128, 256 and 512 channels used by our YOLOv8s-style feature-fusion paths, 
+we introduce three channel-reduction blocks at the beginning of the neck, one per feature map. Each uses the \nameref{sec:convolutionblock} described earlier, configured with a \(1\times 1\) kernel and stride 1 (which preserves spatial dimensions, as mentioned before).
+
+\noindent Let us denote the adapted feature maps by \(R_{3}\), \(R_{4}\) and \(R_{5}\), the transformations are:
+\begin{align*}
+    R_{3} &= \operatorname{Conv}_{3}\left(512, 128, C_{3}\right)\in\mathbb{R}^{20\times20\times128} \\
+    R_{4} &= \operatorname{Conv}_{4}\left(1024, 256, C_{4}\right)\in\mathbb{R}^{40\times40\times256} \\
+    R_{5} &= \operatorname{Conv}_{5}\left(2048, 512, C_{5}\right)\in\mathbb{R}^{80\times80\times512}
+\end{align*}
+
+\subsubsection{Feature-Fusion Neck}
+\label{sec:featurefusionneck}
 
 \newpage
 
