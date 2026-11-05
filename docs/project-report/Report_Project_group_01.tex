@@ -1569,9 +1569,80 @@ ground-truth annotations.
 
 \section{Experiments and Results}
 \label{sec:experiments}
+\noindent This section presents the experimental evaluation of our custom Faster R-CNN and YOLOv8-style detectors
+for detecting LEDs, resistors and capacitors. Both detectors use the ImageNet-pretrained ResNet-50 backbone as described previously (Section~\ref{sec:resnet50}),
+providing a common feature-extraction basis for comparing their detection performance and computational efficiency. 
+We evaluate their performance on the 50 original test images and assess whether they meet the proposed target of 
+\(\mathrm{mAP@0.5} \geq 0.65\).
+
+\noindent The following subsections describe the experimental setup and hyperparameter optimisation procedure, 
+followed by an analysis of training behaviour, detection performance and inference efficiency. 
+We also compare our implementations with pretrained models and evaluate component counting to assess their suitability
+for identifying missing or excess laboratory components. Finally, we present visual examples of successful 
+detections and failure cases to illustrate the strengths and limitations of the models.
 
 \subsection{Experimental Setup}
-\label{sec:experimentalsetup}
+\label{sec:experimental-setup}
+
+\noindent Both detectors use the same dataset partitions, preprocessing procedures and training augmentation policy, providing a common basis for comparison. The following subsections describe these shared conditions, the training configuration and the evaluation procedure.
+
+\subsubsection{Dataset Split and Preprocessing}
+
+\noindent Our dataset contains 650 images, divided into 560 training images, 40 validation images and 50 test images. The training set combines publicly sourced images with original photographs collected by our group. The validation set contains 20 publicly sourced images and 20 original photographs, while the test set consists entirely of original photographs.
+
+\noindent Both detectors use the same partitions. The validation set is used for hyperparameter tuning, model selection and confidence-threshold selection, while the test set is reserved for the final evaluation. The dataset is partitioned before augmentation, with photographs of the same build and closely related images kept within the same partition to prevent data leakage.
+
+\noindent Each image is resized and padded to \(640 \times 640\) pixels using letterboxing, preserving its aspect ratio. The bounding-box coordinates are transformed accordingly. RGB pixel values are scaled to \([0,1]\), with ImageNet normalisation applied within the shared ResNet-50 backbone.
+
+\subsubsection{Training Augmentation}
+
+\noindent Both detectors use augmentation only on the training set. The transformations introduce variation in lighting, orientation and component placement, helping the models learn from the limited dataset and accommodate differences between publicly sourced images and our original photographs.
+
+\noindent Appearance transformations include brightness and contrast adjustments of up to \(\pm 20\%\), hue and saturation adjustments of up to \(\pm 10\%\), and Gaussian blur and noise, each applied with a probability of \(0.1\). Spatial transformations include horizontal and vertical flipping, rotations in \(90^\circ\) steps with an additional rotation of up to \(\pm 10^\circ\), scaling between \(0.8\) and \(1.2\), and translations of up to \(10\%\) of the image dimensions.
+
+\noindent Spatial transformations are applied to both the images and their bounding boxes to preserve their alignment. Boxes are clipped to the image boundaries and removed if insufficient visibility remains. Mosaic augmentation combines regions from four training images to introduce additional variation in backgrounds and component arrangements. Weighted sampling also increases the frequency of images containing underrepresented component classes.
+
+\noindent Augmentations are sampled again each time a training image is selected. Validation and test images undergo only the standard preprocessing procedure, allowing performance to be assessed on unaugmented images.
+
+\subsubsection{Computing Environment and Model Initialisation}
+
+\noindent Both detectors are trained using PyTorch with CUDA on an NVIDIA A100 GPU with 40\,GB of memory. Inference-speed benchmarking will be performed separately on the same NVIDIA T4 GPU for both detectors, using their selected trained checkpoints.
+
+\noindent As described previously, both custom detectors use an ImageNet-pretrained ResNet-50 backbone. The initial convolutional stem and first residual stage are frozen, while the remaining residual stages are fine-tuned. The backbone's batch-normalisation statistics and affine parameters remain fixed. The detector-specific layers are initialised randomly and trained on our component dataset.
+
+\noindent For the YOLO experiments, the random seed is set to 42 for Python, NumPy and PyTorch, and reset at the beginning of each optimisation trial. This provides a consistent starting point across trials, although nondeterministic GPU operations mean that repeated runs are not guaranteed to produce identical results.
+
+\subsubsection{Training Configuration}
+
+\noindent Both detectors are tuned separately using Bayesian optimisation, with a training budget of 30 epochs per trial. Within each detector's search, the optimiser, batch size, dataset partitions and augmentation policy remain fixed, while the learning rate and weight decay are varied. The search procedure and selection of these hyperparameters are described in the following subsection.
+
+\noindent For our YOLOv8-style detector, we use AdamW with a batch size of 32. Weight decay is applied to the trainable convolution weights, while batch-normalisation parameters and biases are excluded. The learning rate increases linearly during a warm-up period of three epochs, subject to a minimum of 100 optimisation steps. It then follows a cosine schedule, decreasing to \(1\%\) of its peak value.
+
+\noindent Gradients are clipped to a maximum \(L_2\) norm of 10. Automatic mixed precision is used during training, with gradient scaling applied before backpropagation and the loss computed in single precision. Mosaic augmentation is applied with a probability of \(0.3\) and disabled during the final 10 epochs of each training run.
+
+\noindent An exponential moving average (EMA) of the YOLO model weights is maintained throughout training and used for validation. Within each trial, the EMA checkpoint achieving the highest validation mAP@0.5 is retained. For both detectors, the final configuration and checkpoint are selected using validation mAP@0.5, without using the test set.
+
+\subsubsection{Evaluation Protocol}
+
+\noindent Both detectors are evaluated on the same 50 original test images using the same annotations and AP calculation procedure. The primary metric is mAP@0.5, with a proposed success criterion of at least \(0.65\). We also report per-class AP and mAP averaged over IoU thresholds from \(0.5\) to \(0.95\), in increments of \(0.05\), to assess performance across component categories and at stricter localisation thresholds.
+
+\noindent Precision, recall and F1-score are reported to assess false detections and missed components. A confusion matrix, including a background category, is used to examine misclassifications, missed detections and false positives. Confidence thresholds are selected using the validation set and fixed before test evaluation.
+
+\noindent Component counting is evaluated separately using the mean absolute count error for each class and exact inventory accuracy. The latter measures the proportion of test images for which the predicted counts of all three component classes are correct. These metrics assess whether the detections support the intended application of identifying missing or excess laboratory components.
+
+\subsubsection{Inference Speed and Model Size}
+
+\noindent For inference benchmarking, the selected checkpoints will be loaded onto the same NVIDIA T4 GPU. Both detectors will use a batch size of 1, \(640 \times 640\) inputs and single-precision computation (FP32), with evaluation mode enabled and gradient computation disabled.
+
+\noindent After 10 untimed warm-up passes, inference latency will be measured individually across the 50 test images. The timed interval will include the model forward pass and post-processing, including non-maximum suppression. Image loading, letterboxing, transfer of the input to the GPU, visualisation and metric computation will be excluded. CUDA synchronisation will be performed immediately before starting and stopping each timer to ensure that the GPU has completed the measured operations.
+
+\noindent We will report the mean and standard deviation of inference latency in milliseconds per image. The corresponding processing rate, expressed in frames per second (FPS), will be calculated as:
+\[
+    \mathrm{FPS}
+    =
+    \frac{1000}{\text{mean inference latency in milliseconds}}.
+\]
+The total parameter count of each detector will also be reported to compare model size alongside detection performance and inference speed.
 
 \subsection{Hyperparameter Optimisation}
 \label{sec:hyperparameteroptimisation}

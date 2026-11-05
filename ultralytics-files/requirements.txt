@@ -1,0 +1,11 @@
+torch>=2.4
+torchvision>=0.19
+numpy>=2
+pillow
+matplotlib
+opencv-python-headless
+pandas
+pyyaml
+ipykernel
+papermill
+ultralytics==8.4.203
