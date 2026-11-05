@@ -1466,18 +1466,107 @@ components using the following weights:
     \label{fig:yolov8lossimplementation}
 \end{figure}
 
-\paragraph{Inference and Post-Processing}
-During inference, the head outputs are decoded into bounding
-boxes and class scores as described previously. Candidates
-below the confidence threshold are discarded, and our
-class-wise non-maximum suppression implementation removes
-lower-scoring boxes that overlap excessively with retained
-detections of the same class. The remaining boxes, class
-labels and confidence scores form the final detections.
-The threshold settings are reported alongside the
-evaluation procedure.
+\newpage
+
+\subsubsection{Inference and Post-Processing}
+\label{sec:yolov8inference}
+During inference, the detection head produces
+\(8400\) candidate predictions per image as mentioned previously. Our post-processing
+pipeline converts these predictions into final detections
+through bounding-box decoding, confidence filtering and
+class-specific non-maximum suppression (NMS).
+
+\paragraph{Decoding and Confidence Filtering}
+Following the procedure described in
+\nameref{sec:bboxregression}, the bounding-box distribution
+logits are converted into edge distances, then into box
+coordinates using the anchor points and corresponding
+downsampling factors. The resulting coordinates are
+expressed in pixels of the \(640\times640\) input image
+and clipped to the interval \([0,640]\).
+
+\noindent For each candidate \(j\), we apply sigmoid to
+its class logits and select the highest-scoring class:
+\[
+    \hat{c}_j
+    =
+    \operatorname*{arg\,max}_{c\in\{1,2,3\}}
+    \sigma(q_{jc}),
+    \qquad
+    r_j
+    =
+    \max_{c\in\{1,2,3\}}\sigma(q_{jc}),
+\]
+\noindent where \(\hat{c}_j\) is the predicted class and
+\(r_j\) is its confidence score. Each candidate therefore
+receives one class label. Given a confidence threshold
+\(\tau_{\mathrm{conf}}\), we retain only candidates satisfying:
+\[
+    r_j > \tau_{\mathrm{conf}}.
+\]
+
+\noindent Our implementation uses a default confidence
+threshold of \(0.25\). For mAP evaluation, this is reduced
+to \(0.001\) to retain low-confidence predictions when
+constructing precision--recall curves. The operating and
+component-counting thresholds are selected separately
+using validation data and fixed before test evaluation.
+
+\paragraph{Class-Specific Non-Maximum Suppression}
+Multiple nearby anchor points may predict overlapping
+boxes for the same component. To reduce duplicate
+detections, our custom NMS implementation performs
+the following steps:
+\begin{enumerate}
+    \item Sort the remaining candidates by confidence
+    score in descending order.
+
+    \item Retain the highest-scoring candidate and
+    suppress remaining candidates of the same class
+    whose IoU with its box exceeds
+    \(\tau_{\mathrm{NMS}}=0.7\).
+
+    \item Repeat until no candidates remain or
+    \(300\) detections have been retained.
+\end{enumerate}
+
+\noindent Suppression is class-specific, so a predicted
+resistor box cannot suppress a predicted capacitor box.
+
+\paragraph{Final Outputs}
+For each image, our post-processing function returns
+a dictionary containing the retained bounding boxes,
+confidence scores and class labels:
+\[
+    \texttt{boxes}\in\mathbb{R}^{D\times4},
+    \qquad
+    \texttt{scores}\in\mathbb{R}^{D},
+    \qquad
+    \texttt{labels}\in\{1,2,3\}^{D},
+\]
+\noindent where \(D\leq300\) is the number of final
+detections. Labels 1, 2 and 3 correspond to LED,
+resistor and capacitor respectively.
+
+\noindent The boxes remain in the letterboxed input
+coordinates for evaluation against the corresponding
+ground-truth annotations. 
+
+\medskip
+
+\noindent The resulting Python implementation of NMS is displayed in Figure~\ref{fig:nmsimplementation}, which, as described, repeatedly retains the highest-scoring remaining box and suppresses boxes whose IoU with it exceeds the threshold.
 
 \newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/nms.png}
+    \caption{Python implementation of non-maximum suppression}
+    \label{fig:nmsimplementation}
+\end{figure}
+
+\newpage
+
 
 \bibliographystyle{IEEEtran}
 \bibliography{refs}
