@@ -1466,6 +1466,17 @@ components using the following weights:
     \label{fig:yolov8lossimplementation}
 \end{figure}
 
+\paragraph{Inference and Post-Processing}
+During inference, the head outputs are decoded into bounding
+boxes and class scores as described previously. Candidates
+below the confidence threshold are discarded, and our
+class-wise non-maximum suppression implementation removes
+lower-scoring boxes that overlap excessively with retained
+detections of the same class. The remaining boxes, class
+labels and confidence scores form the final detections.
+The threshold settings are reported alongside the
+evaluation procedure.
+
 \newpage
 
 \bibliographystyle{IEEEtran}
