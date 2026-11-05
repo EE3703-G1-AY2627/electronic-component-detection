@@ -36,6 +36,9 @@
 \newtheorem*{remark}{Remark}
 \setlength{\parskip}{0.7em}
 
+\setlist{itemsep=2pt, parsep=0pt, topsep=4pt, partopsep=0pt}
+
+
 \begin{document}
 
 \begin{titlepage}
@@ -308,7 +311,7 @@ design for our implementation. At a high level, the detector comprises three mai
     \operatorname{shape}(P_i) = \operatorname{shape}(C_i),
     \qquad i\in\{3,4,5\}.
 \]
-Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, the implementation of which shall be discussed in Section~\ref{}. Each output can therefore incorporate both fine spatial detail and broader visual context. 
+Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, the implementation of which shall be discussed in Section~\ref{sec:featurefusionneck} subsequently. Each output can therefore incorporate both fine spatial detail and broader visual context. 
 
 \noindent Finally, the detection head, denoted by \(\mathcal{H}\), uses these fused feature maps to produce bounding box and class predictions:
 \[
@@ -508,14 +511,186 @@ we introduce three channel-reduction blocks at the beginning of the neck, one pe
 
 \noindent Let us denote the adapted feature maps by \(R_{3}\), \(R_{4}\) and \(R_{5}\), the transformations are:
 \begin{align*}
-    R_{3} &= \operatorname{Conv}_{3}\left(512, 128, C_{3}\right)\in\mathbb{R}^{20\times20\times128} \\
+    R_{3} &= \operatorname{Conv}_{3}\left(512, 128, C_{3}\right)\in\mathbb{R}^{80\times80\times128} \\
     R_{4} &= \operatorname{Conv}_{4}\left(1024, 256, C_{4}\right)\in\mathbb{R}^{40\times40\times256} \\
-    R_{5} &= \operatorname{Conv}_{5}\left(2048, 512, C_{5}\right)\in\mathbb{R}^{80\times80\times512}
+    R_{5} &= \operatorname{Conv}_{5}\left(2048, 512, C_{5}\right)\in\mathbb{R}^{20\times20\times512}
 \end{align*}
 
 \subsubsection{Feature-Fusion Neck}
 \label{sec:featurefusionneck}
 
+\noindent Following the channel adaptation described in Section~\ref{sec:yolov8-backbone}, the adapted feature maps \(R_{3}\), \(R_{4}\) and \(R_{5}\) are then passed through our PAN-FPN neck.
+The neck combines information across these resolutions, allowing the detection features to incorporate both fine spatial detial and deeper semantic information. Fine spatial detail supports object localisation, while 
+semantic information supports recognition of the component classes.
+
+\noindent The feature-fusion process comprises two paths, which are namely a top-down path and a bottom-up path, where both paths use the \nameref{sec:c2fblock} described eaerlier to combine and refine features from different levels.
+\begin{enumerate}
+    \item \textbf{Top-down}: For this path, information is propagated from \(R_{5}\in\mathbb{R}^{20\times20\times512}\), which has the lowest spatial resolution, through \(R_{4}\in\mathbb{R}^{40\times40\times256}\) towards \(R_{3}\in\mathbb{R}^{80\times80\times128}\), which has the highest spatial resolution.
+    \item \textbf{Bottom-up}: For this path, the fused information is propogated in the opposite direction, from higher spatial resolutions to lower spatial resolutions.
+\end{enumerate}
+
+\begin{algorithm}[H]
+    \caption{\textsc{FeatureFusionNeck}\(\left(R_3,R_4,R_5\right)\)}
+    \label{alg:featurefusionneck}
+
+    \(\mathbf{u}\gets\operatorname{Upsample}(R_5,2)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{u},R_4]\right)\)\;
+    \(T_4\gets
+    \operatorname{C2fForward}\left(\mathbf{z},256,1\right)\)\;
+
+    \BlankLine
+    \(\mathbf{u}\gets\operatorname{Upsample}(T_4,2)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{u},R_3]\right)\)\;
+    \(P_3\gets
+    \operatorname{C2fForward}\left(\mathbf{z},128,1\right)\)\;
+
+    \BlankLine
+    \(\mathbf{d}\gets
+    \operatorname{Conv}_{\mathrm{down},3}
+    \left(128,128,P_3\right)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{d},T_4]\right)\)\;
+    \(P_4\gets
+    \operatorname{C2fForward}\left(\mathbf{z},256,1\right)\)\;
+
+    \BlankLine
+    \(\mathbf{d}\gets
+    \operatorname{Conv}_{\mathrm{down},4}
+    \left(256,256,P_4\right)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{d},R_5]\right)\)\;
+    \(P_5\gets
+    \operatorname{C2fForward}\left(\mathbf{z},512,1\right)\)\;
+
+    \BlankLine
+    \Return{\(\left(P_3,P_4,P_5\right)\)}\;
+\end{algorithm}
+
+\noindent Algorithm~\ref{alg:featurefusionneck} shows the high-level overview of the feature-fusion process, specific implementation details of which shall be discussed in the following subsections.
+
+\paragraph{Top-Down Feature Fusion}
+\label{sec:topdown}
+The top-down path first combines information from \(R_{5}\) with \(R_{4}\), which produces an intermediate feature map \(T_{4}\). 
+First, we apply nearest-neighbour upsampling to \(R_{5}\) with a scale factor of 2. Denoting this operation by \(\uparrow\), each value is repeated over a \(2\times 2\) region. For simplicity and illustration, consider a toy
+\(2\times 2\) feature map within a single channel, the upsampling operation performs the following:
+\[
+    \uparrow\left(\begin{bmatrix}
+        a & b \\ c & d
+    \end{bmatrix}\right) = \begin{bmatrix}
+        a & a & b & b \\ a & a & b & b \\ c & c & d & d \\ c & c & d & d
+    \end{bmatrix}
+\]
+\noindent Where as we can see, the spatial dimensions would be doubled after this operation. For our actual feature map \(R_{5}\), this operation is applied 
+independently to all 512 channels, doubling the spatial dimensions from \(20\times 20\) to \(40\times 40\), while preserving the channel count:
+\[
+    \uparrow\left(R_{5}\right) \in\mathbb{R}^{40\times40\times512}
+\]
+\noindent Where the upsampled feature map now matches the spatial dimensions of \(R_{4}\in\mathbb{R}^{40\times40\times256}\), which allows us to concatenate them along the channel dimension:
+\[
+    \operatorname{ConcatChannels}\left(\uparrow\left(R_{5}\right), R_{4}\right) = \left[\uparrow\left(R_{5}\right), R_{4}\right] \in \mathbb{R}^{40\times40\times768}
+\]
+\noindent Where the concatentation stacks the channels, and thus the channel is given by:
+\[
+    768 = 512 + 256
+\]
+\noindent Subsequently, we apply the C2f block, projecting the 768 input channels to 256 output channels. Following the argument order in Algorithm~\ref{alg:c2f}, this gives:
+\[
+    \boxed{T_{4} = \operatorname{C2fForward}\left(\left[\uparrow\left(R_{5}\right), R_{4}\right], 256, 1\right) \in \mathbb{R}^{40\times40\times256}}
+\]
+
+\noindent The process is then repeated to combine information from \(T_{4}\) with \(R_{3}\). First, upsampling \(T_{4}\) by a factor of \(2\) produces:
+\[
+    \uparrow\left(T_{4}\right) \in \mathbb{R}^{80\times80\times 256}
+\]
+\noindent And then we concatenate these features along the channel dimension to produce:
+\[
+    \operatorname{ConcatChannels}\left(\uparrow\left(T_{4}\right), R_{3}\right)=\left[\uparrow\left(T_{4}\right), R_{3}\right] \in \mathbb{R}^{80\times80\times384}
+\]
+\noindent Where similarly, the resultant channel number is given by:
+\[
+    384=256 + 128
+\]
+\noindent A second C2f block is then applied, projecting the 384 input channels to 128 output channels:
+\[
+    \boxed{P_{3} = \operatorname{C2fForward}\left(\left[\uparrow\left(T_{4}\right), R_{3}\right], 128, 1\right)\in\mathbb{R}^{80\times80\times128}}
+\]
+\paragraph{Bottom-Up Feature Fusion}
+\label{sec:bottomupfeaturefusion}
+The bottom-up path begins with \(P_{3}\) as obtained by the \nameref{sec:topdown}, where we propagate
+the fused information from higher spatial resolution towards lower spatial resolutions. First, we downsample \(P_{3}\) 
+to match the spatial dimensions of \(T_{4}\), before concatenating and processing them to produce \(P_{4}\).
+
+\noindent Unlike the nearest-neighbour upsampling used in the top-down path, downsampling uses our \nameref{sec:convolutionblock}, with:
+\begin{itemize}
+    \item Kernel size: \(3\times 3\) 
+    \item Stride: \(2\)
+\end{itemize}
+\noindent Where the padding is obtained as explained in Section~\ref{sec:convolutionblock} as:
+\[
+    \left\lfloor\frac{k}{2}\right\rfloor = \left\lfloor\frac{3}{2}\right\rfloor = 1
+\]
+\noindent As mentioned, this configuration (odd kernel with stride 2) will halve the spatial dimension. Further, we configure this block with:
+\[
+    \text{input channels} = \text{output channels} = 128
+\]
+\noindent Which preserves the channel count. Let us denote this downsampling operation by \(\downarrow_{3}\), we have that:
+\[
+    \downarrow_{3}\left(P_{3}\right) = \operatorname{Conv}_{\downarrow, 3}\left(128, 128, P_{3}\right)\in\mathbb{R}^{40\times40\times128}
+\]
+\noindent Where we observe that the spatial dimension of the downsampled feature map now matches that of \(T_{4}\) as in the \nameref{sec:topdown}, hence allowing for the concatenation along the channel dimension:
+\[
+    \operatorname{ConcatChannels}\left(\downarrow_{3}\left(P_{3}\right), T_{4}\right) = \left[\downarrow_{3}\left(P_{3}\right), T_{4}\right] \in \mathbb{R}^{40\times40\times384}
+\]
+\noindent The resulting channel count is given by:
+\[
+    384 = 256 + 128
+\]
+\noindent And subsequently, we apply the C2f block, projecting the 384 input channels to 256 output channels:
+\[
+    \boxed{
+        P_4 =
+        \operatorname{C2fForward}
+        \left(
+            \left[\downarrow_3(P_3),T_4\right],
+            256,1
+        \right) \in \mathbb{R}^{40\times40\times256}
+    }
+\]
+\noindent This process is then repeated to combine information from \(P_{4}\) with \(R_{5}\). We use a separate convolution block with the same setting (\(3\times 3 \) kernel and stride 2), to downsample \(P_{4}\) by 2 and preserve the channels. Denoting this as \(\downarrow_{4}\), we have:
+\[
+    \downarrow_{4}\left(P_{4}\right) = \operatorname{Conv}_{\downarrow, 4} \left(256, 256, P_{4}\right) \in \mathbb{R}^{20\times20\times256}
+\]
+\noindent Which matches the \(20\times20\) spatial dimensions of \(R_{5}\). Concatenating these feature maps along the channel dimension produces: 
+\[
+    \operatorname{ConcatChannels}\left(\downarrow_{4}\left(P_{4}\right), R_{5}\right) = \left[\downarrow_{4}\left(P_{4}\right), R_5\right]\in\mathbb{R}^{20\times20\times768}
+\]
+\noindent Where similarly, the resulting channel count is obtained by:
+\[
+    768 = 256 + 512
+\]
+\noindent Lastly, a C2f block combines and refines these features, projecting the 768 input channels to 512 output channels:
+\[
+    \boxed{
+        P_5 =
+        \operatorname{C2fForward}
+        \left(
+            \left[\downarrow_4(P_4),R_5\right],
+            512,1
+        \right)\in\mathbb{R}^{20\times20\times512}
+    }
+\]
+
+\medskip
+
+\noindent For both the \nameref{sec:topdown} and \nameref{sec:bottomupfeaturefusion} all the \nameref{sec:c2fblock}s contain one \nameref{sec:bottleneckblock} with the shortcut disabled. Putting it all together, the top-down and bottom-up paths produce the three neck outputs:
+\[
+    P_3\in\mathbb{R}^{80\times80\times128},\qquad
+    P_4\in\mathbb{R}^{40\times40\times256},\qquad
+    P_5\in\mathbb{R}^{20\times20\times512}
+\]
+\noindent Which are exactly the outputs returned by Algorithm~\ref{alg:featurefusionneck}.
 \newpage
 
 \bibliographystyle{IEEEtran}
