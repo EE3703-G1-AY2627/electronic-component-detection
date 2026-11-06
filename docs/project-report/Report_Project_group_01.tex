@@ -2319,7 +2319,155 @@ The reported latency covers detector processing only; the complete application w
 \newpage
 
 \subsection{Pretrained Model Comparisons}
-\label{sec:pretrainedcomparisons}
+\label{sec:pretrained-comparisons}
+
+\noindent Having compared our two custom detectors as in Section~\ref{sec:detectionresults}, we now consider the pretrained-model comparisons proposed earlier.
+The objective is to examine how our implementations compare with detectors initialised using pretrained detection weights, 
+considering detection performance, inference speed and model size.
+
+\subsubsection{YOLO Models}
+\label{sec:yolo-pretrained-comparison}
+
+\noindent For the YOLO comparison, we evaluate our \nameref{sec:yolov8}-style detector against fine-tuned Ultralytics YOLOv8s and YOLO11s~\cite{ultralytics_yolov8,ultralytics_yolo11}, as in our proposal. 
+Our detector uses an ImageNet-pretrained ResNet-50 backbone as previously stated.
+The comparison models are initialised from COCO-pretrained detector weights and subsequently fine-tuned for our three component classes.
+
+\noindent Following our proposal, detection performance is compared on the same 40 validation images using the same AP calculation procedure. This is a supplementary validation comparison, separate from the test evaluation presented in Section~\ref{sec:detectionresults}. Inference latency is measured on the 50 test images without using their annotations.
+
+\paragraph{Comparison Setup}
+All three models receive the same letterboxed \(640\times640\) images. For AP evaluation, predictions are collected at a confidence threshold of \(0.001\). Each model uses class-specific NMS at IoU \(0.7\), with a maximum of 300 retained detections per image. The selected checkpoints are from epoch 29 for our detector, epoch 15 for YOLOv8s and epoch 17 for YOLO11s.
+
+\paragraph{Overall and Per-Class Average Precision}
+Let us begin by comparing the average precision of the three models. Table~\ref{tab:pretrained-yolo-ap} presents AP@0.5 and AP averaged across IoU thresholds from \(0.5\) to \(0.95\), in increments of \(0.05\).
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|ccc}
+        \textbf{Class} & \textbf{Our YOLO} & \textbf{YOLOv8s} & \textbf{YOLO11s} \\
+        \hline
+        \multicolumn{4}{c}{\(\mathrm{AP@0.5}\)} \\
+        \hline
+        LED & 0.8860 & 0.8731 & 0.8955 \\
+        Resistor & 0.9354 & 0.9612 & 0.9357 \\
+        Capacitor & 0.7501 & 0.7947 & 0.7262 \\
+        \hline
+        \textbf{Mean (mAP)} & \textbf{0.8572} & \textbf{0.8763} & \textbf{0.8525} \\
+        \hline
+        \multicolumn{4}{c}{\(\mathrm{AP@0.5:0.95}\)} \\
+        \hline
+        LED & 0.5325 & 0.5056 & 0.5299 \\
+        Resistor & 0.4404 & 0.4648 & 0.5103 \\
+        Capacitor & 0.4363 & 0.4131 & 0.4152 \\
+        \hline
+        \textbf{Mean (mAP)} & \textbf{0.4697} & \textbf{0.4611} & \textbf{0.4851} \\
+    \end{tabular}
+    \caption{Overall and per-class average precision of the three YOLO models}
+    \label{tab:pretrained-yolo-ap}
+\end{table}
+
+\noindent Taking a look at Table~\ref{tab:pretrained-yolo-ap}, we observe that YOLOv8s achieves the highest mAP@0.5 of \(0.8763\), followed by our detector at \(0.8572\) and YOLO11s at \(0.8525\). The advantage of YOLOv8s over our detector is:
+\[
+    0.8763-0.8572=0.0191,
+\]
+\noindent corresponding to \(1.91\) percentage points. At the class level, YOLOv8s achieves the highest AP@0.5 for resistors and capacitors, while YOLO11s achieves the highest value for LEDs. Thus, no single model obtains the highest AP@0.5 for every component class.
+
+\noindent One possible explanation for YOLOv8s' higher mAP@0.5 is its initialisation from pretrained detection weights. This provides a starting point for both feature extraction and detection, whereas our neck and detection head must learn their functions from random initialisation. However, YOLO11s does not exceed our detector's mAP@0.5 despite also using pretrained detection weights. Hence, pretraining alone does not explain the ordering of these results. Differences in architecture and the suitability of the reused hyperparameters may also contribute.
+
+\noindent When performance is averaged across IoU thresholds from \(0.5\) to \(0.95\), the ordering changes. YOLO11s achieves the highest mAP@0.5:0.95 of \(0.4851\), followed by our detector at \(0.4697\) and YOLOv8s at \(0.4611\). In particular, YOLO11s achieves resistor AP@0.5:0.95 of \(0.5103\), compared with \(0.4404\) for our detector. This suggests stronger performance when resistor predictions must satisfy higher IoU requirements. Our detector nevertheless achieves the highest AP@0.5:0.95 for LEDs and capacitors, showing that the overall ranking conceals differences between classes.
+
+\paragraph{Precision, Recall and F1-Score}
+We next compare precision, recall and F1-score at the selected operating thresholds. Following Section~\ref{sec:precision-recall-f1}, each model's threshold is chosen by maximising overall validation F1-score over values from \(0.05\) to \(0.95\), in increments of \(0.01\). Table~\ref{tab:pretrained-yolo-prf} presents these thresholds and the corresponding overall scores, calculated by pooling TP, FP and FN across the three classes.
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|ccc}
+        \textbf{Metric} & \textbf{Our YOLO} & \textbf{YOLOv8s} & \textbf{YOLO11s} \\
+        \hline
+        Confidence threshold & 0.55 & 0.45 & 0.68 \\
+        Precision & 0.8672 & 0.9145 & 0.9450 \\
+        Recall & 0.8102 & 0.7810 & 0.7518 \\
+        F1-score & 0.8377 & 0.8425 & 0.8374 \\
+    \end{tabular}
+    \caption{Overall validation precision, recall and F1-score at IoU \(0.5\)}
+    \label{tab:pretrained-yolo-prf}
+\end{table}
+
+\noindent From Table~\ref{tab:pretrained-yolo-prf}, we observe that our detector achieves the highest recall but the lowest precision. 
+Thus, it correctly detects a larger proportion of the annotated components, while retaining more incorrect predictions. 
+Conversely, YOLO11s achieves the highest precision but the lowest recall. These opposing differences result in similar F1-scores, with YOLOv8s achieving the highest value of \(0.8425\).
+
+\newpage
+
+\paragraph{Precision--Recall Curves and Confusion Matrices}
+Figure~\ref{fig:val-curves-pretrained} displays the validation precision--recall curves, F1-score against confidence threshold, 
+and confusion matrices for all three models. 
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/validation_curves_pretrained.png}
+    \caption{Validation precision--recall curves (top), confidence-threshold selection (middle), confusion matrices (bottom)}
+    \label{fig:val-curves-pretrained}
+\end{figure}
+
+\noindent Taking a look at the top row of Figure~\ref{fig:val-curves-pretrained}, we observe that capacitor precision (green line) decreases more substantially as 
+additional 
+predictions are included. 
+This is consistent with capacitors having the lowest AP@0.5 for all three models as shown in Table~\ref{tab:pretrained-yolo-ap}. 
+Since this behaviour is shared across the models, it may reflect difficulties in the validation capacitor images, 
+such as variation in appearance or background resemblance, rather than a limitation unique to our implementation.
+
+\noindent The confusion matrices also show that most errors involve unmatched components or predictions. Our detector has no matched components assigned to an incorrect 
+class, while YOLOv8s misclassifies one LED as a capacitor and YOLO11s misclassifies two capacitors as LEDs. In particular, our detector has 15 unmatched capacitor 
+predictions, compared with seven for YOLOv8s and three for YOLO11s. These observations indicate that distinguishing valid capacitor detections from incorrect 
+predictions is a more prominent issue than confusion between component classes. 
+
+\newpage
+
+\paragraph{Inference Efficiency and Model Size}
+Finally, we compare inference latency and parameter counts. All three models are timed in the same session on an NVIDIA T4 GPU, following the procedure in Section~\ref{sec:inferencespeedandmodelsize}. Inputs have dimensions \(640\times640\), with batch size \(1\), FP32 computation, evaluation mode enabled and gradients disabled. The timed interval includes the forward pass and post-processing, but excludes image loading, preprocessing and input transfer to the GPU. Convolution and batch-normalisation layers are left unfused for all three models.
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|ccc}
+        \textbf{Metric} & \textbf{Our YOLO} & \textbf{YOLOv8s} & \textbf{YOLO11s} \\
+        \hline
+        Mean inference latency (ms) & 42.64 & 20.06 & 19.62 \\
+        Latency standard deviation (ms) & 2.17 & 0.96 & 2.52 \\
+        Frames per second (FPS) & 23.45 & 49.84 & 50.97 \\
+        Total parameters (millions) & 30.89 & 11.14 & 9.43 \\
+    \end{tabular}
+    \caption{Inference efficiency and model size of the three YOLO models}
+    \label{tab:pretrained-yolo-efficiency}
+\end{table}
+
+\noindent From Table~\ref{tab:pretrained-yolo-efficiency}, both pretrained models achieve substantially lower latency than our detector. 
+Their corresponding processing rates (FPS) are approximately:
+\[
+    \frac{49.84}{23.45}\approx2.13,
+    \qquad
+    \frac{50.97}{23.45}\approx2.17
+\]
+\noindent times that of our detector for YOLOv8s and YOLO11s, respectively. YOLO11s has the lowest measured mean latency, although its difference from YOLOv8s is only \(0.44\,\mathrm{ms}\). Since each image is timed once, repeated measurements would be needed to establish whether this small difference is consistent across runs.
+
+\noindent Notably, our detector's mean latency is \(42.64\,\mathrm{ms}\) in this session, compared with \(44.10\,\mathrm{ms}\) in 
+Section~\ref{sec:inference-efficiency}, Table~\ref{tab:inference-efficiency}. These are separate timing runs. We use the measurements from the current session for this comparison so that all three 
+models are assessed under the same session conditions.
+
+\noindent The parameter counts provide a plausible explanation for the larger efficiency difference between our implementation and the pretrained alternatives. 
+Our detector contains \(30.89\) million parameters, compared with \(11.14\) million for YOLOv8s and \(9.43\) million for YOLO11s. This is almost three times as many total parameters.
+In particular, our ResNet-50 backbone contains approximately \(23.45\) million parameters, whereas their native backbones contain approximately \(5.08\) and 
+\(5.44\) million, respectively. Our heavier backbone therefore contributes substantially to the difference in model size and may potentially also contribute to the higher latency.
+
+\noindent As a result, these results show that our custom detector achieves validation detection scores close to those of the fine-tuned pretrained alternatives, 
+but requires substantially more parameters and inference time. As in Tables~\ref{tab:pretrained-yolo-ap}, \ref{tab:pretrained-yolo-prf} and \ref{tab:pretrained-yolo-efficiency}, YOLOv8s achieves the highest validation 
+mAP@0.5 and F1-score of 0.8763 and 0.8425 respectively, while YOLO11s achieves the highest 
+mAP@0.5:0.95 and the smallest parameter count of 0.4851 and 9.43 million respectively. Our use of ResNet-50 provides a common backbone for the primary comparison 
+with Faster R-CNN, but these results do not establish it as the most efficient backbone choice for this application.
+
+\newpage
+
+\subsubsection{Faster R-CNN Models}
+\label{sec:fasterrcnn-pretrained-comparison}
 
 \newpage
 
