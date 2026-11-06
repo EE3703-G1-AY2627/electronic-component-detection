@@ -1,0 +1,5 @@
+# Over GitHub's 100 MB file limit.
+checkpoints/*.pt
+
+# The test images, unzipped from dataset.zip.
+samples/
