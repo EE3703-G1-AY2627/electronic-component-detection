@@ -2017,17 +2017,81 @@ indicating reduced gains within the allocated 30-epoch budget.
 
 \newpage
 
-\subsection{Detection Performance and Efficiency}
+\subsection{Detection Performance and Efficiency Comparison}
 \label{sec:detectionresults}
+
+\noindent In this subsection, we shall compare the detection performance as well as the computational efficiency of our selected \nameref{sec:fasterrcnn} and \nameref{sec:yolov8}-style detectors on our 50 original test images.
+Our objective here is to assess whether or not both of the detectors meet the proposed target as in the proposal of:
+\[
+    \mathrm{mAP}@0.5 \ge 0.65
+\]
+\noindent Subsequently, we shall examine the trade-off between detection accuracy, inference speed and model size.
+
+\noindent The following subsections first present the overall and per-class detection results, including performance at stricter bounding-box overlap thresholds. We then examine precision, recall and F1-score at the confidence thresholds selected using validation data, supported by precision--recall curves and confusion matrices. Finally, we compare inference latency, frames per second (FPS) and parameter counts to assess the computational requirements of the two detectors.
+
+\subsubsection{Overall and Per-Class Average Precision}
+\label{sec:average-precision}
+
+\noindent Let us begin by comparing the average precision of both detectors on the 50 original test image.
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|cc|cc}
+        & \multicolumn{2}{c|}{\(\mathrm{AP@0.5}\)} & \multicolumn{2}{c}{\(\mathrm{AP@0.5:0.95}\)} \\
+        \textbf{Class} & \textbf{YOLO} & \textbf{Faster R-CNN} & \textbf{YOLO} & \textbf{Faster R-CNN} \\
+        \hline
+        LED & \(0.9990\) & \(0.9779\) & \(0.5847\) & \(0.6501\) \\
+        Resistor & \(0.9880\) & \(0.9946\) & 0.5241 & 0.5929 \\
+        Capacitor & 1.0000 & 0.9955 & 0.6540 & 0.6695 \\ \hline
+        \textbf{Mean (mAP)} & \textbf{0.9957} & \textbf{0.9894} & \textbf{0.5876} & \textbf{0.6375} \\
+    \end{tabular}
+    \caption{Overall per-class average precision of both detectors on 50 test (original) images}
+    \label{tab:detection-ap}
+\end{table}
+
+\noindent Taking a look at Table~\ref{tab:detection-ap}, we observe that both detectors exceeded the proposed success criterion of as mentioned in Section~\ref{sec:detectionresults}. Our \nameref{sec:yolov8}-style detector achieved a higher mean average precision of \(0.9957\), while the \nameref{sec:fasterrcnn} achieved a mean average precision of \(0.9894\). This gives a difference of:
+\[
+    0.9957 - 0.9894 = 0.0063 = 0.63 \text{ percentage points}
+\] 
+\noindent At the class level, we observe from Table~\ref{tab:detection-ap} that both detectors exceed our proposed AP@0.5 targets of:
+\begin{enumerate}
+    \item \(\mathrm{AP@0.5} \ge 0.50\): Resistor 
+    \item \(\mathrm{AP@0.5} \ge 0.65\): Capacitor 
+    \item \(\mathrm{AP@0.5} \ge 0.80\): LED
+\end{enumerate}
+\noindent From Table~\ref{tab:detection-ap}, we observe that YOLO achieves higher AP@0.5 for LEDs and capacitors, while Faster R-CNN achieves slightly higher AP@0.5 for resistors. However, all six values exceed \(0.97\), showing that performance at this overlap threshold is consistently high across the three classes.
+
+\noindent However, as the performance is averaged across IoU thresholds from \(0.5\) to \(0.95\) with step size \(0.05\), we observe that Faster-RCNN achieves \(\mathrm{mAP@0.5:0.95} = 0.6375\) whereas YOLO achieves \(0.5876\), hence showing that Faster-RCNN outperforms YOLO by:
+\[
+    0.6375-0.5876 = 0.0499 = 4.99 \text{ percentage points}
+\]
+\noindent Further, we notice that Faster R-CNN obtains a higher AP@0.5:0.95 for every component class.
+Since higher IoU thresholds require greater overlap between predicted and ground-truth bounding boxes, these results indicate that Faster R-CNN produces more accurately localised detections overall.
+
+\noindent A possible explanation for this better AP@0.5:0.95 could be attributed to the two-stage bounding-box prediction process used by Faster R-CNN. 
+The RPN first generates candidate regions, after which the RoI detection head uses features extracted from each region to further refine the bounding-box coordinates. This additional refinement may help predictions satisfy higher IoU thresholds, where closer overlap with the ground-truth boxes is required. 
+Our YOLO detector instead predicts bounding boxes directly from the fused feature maps, without a separate proposal-refinement stage.
+
+\noindent In summary, these results show that both detectors meet our proposed average-precision targets and class specific targets, with YOLO achieving slightly higher mAP@0.5 and Faster R-CNN achieving higher mAP when averaged across IoU thresholds from \(0.5\) to \(0.95\).
+
+\newpage
 
 \subsection{Pretrained Model Comparisons}
 \label{sec:pretrainedcomparisons}
 
+\newpage
+
 \subsection{Component Counting and Inventory Checking}
 \label{sec:countingresults}
 
+\newpage
+
 \subsection{Qualitative Results}
 \label{sec:qualitativeresults}
+
+\newpage
+
+\section{Summary and Future Work}
 
 \newpage
 
