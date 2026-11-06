@@ -1,0 +1,7 @@
+# On NVIDIA machines the setup scripts install the CUDA build of PyTorch first, which satisfies these two lines.
+torch>=2.4
+torchvision>=0.19
+
+numpy>=2
+pillow
+PySide6-Essentials>=6.8

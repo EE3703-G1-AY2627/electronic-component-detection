@@ -74,10 +74,10 @@
 
     \begin{tabular}{ll}
         \textbf{Name} & \textbf{Student ID} \\[0.3cm]
-        Asher Tan Shih & Student ID \\
+        Asher Tan Shih & A0283041N \\
         Choy Wayne    & A0281123R    \\
-        Liu Jiaquan   & Student ID         \\
-        Saiful Imran   & Student ID         \\
+        Liu Jiaquan   & A0284575N         \\
+        Saiful Imran   & A0270449Y        \\
     \end{tabular}
 
     \vfill
@@ -2472,12 +2472,161 @@ with Faster R-CNN, but these results do not establish it as the most efficient b
 \newpage
 
 \subsection{Component Counting and Inventory Checking}
-\label{sec:countingresults}
+\label{sec:component-counting}
+
+\noindent Having evaluated the detection performance, we now examine whether the predicted detections provide 
+the correct component quantities for an inventory check. As mentioned in our proposal, a high average precision 
+alone does not establish reliable counting, since missed or additional detections may change the reported quantities. 
+We therefore evaluate the counts against the annotations of the 50 original test images.
+
+\subsubsection{Counting Procedure and Threshold Selection}
+
+\noindent For each image, we count the retained detections of each component class after confidence filtering and 
+non-maximum suppression. Let \(\hat{n}_{ic}\) denote the predicted count of class \(c\) in image \(i\), and let \(r_c\) denote the 
+required quantity from the lab component list. If \(\hat{n}_{ic}<r_c\), we report \(r_c-\hat{n}_{ic}\) missing components. 
+On the other hand, if \(\hat{n}_{ic}>r_c\), we report \(\hat{n}_{ic}-r_c\) excess components. No discrepancy is reported when the quantities match, \(\hat{n}_{ic} = r_{c}\).
+
+\noindent We select the counting confidence threshold using the validation set, considering values from \(0.05\) to \(0.95\) in increments of \(0.01\). For each candidate, we calculate the sum of the mean absolute count errors across the three classes and retain a threshold that minimises this quantity. Where multiple candidates tie, the middle entry of the ordered tied candidates is selected. This gives:
+\[
+    \tau_{\mathrm{count, YOLO}}=0.42, \qquad \tau_{\mathrm{count, Faster \ R \text{-}CNN}} = 0.93
+\]
+\noindent This differs from the F1 operating threshold of \(0.55\) as in Section~\ref{sec:precision-recall-f1}, since the two thresholds are selected using different objectives. 
+The counting threshold directly minimises errors in the predicted quantities, whereas the F1 threshold balances detection precision and recall. 
+Only detections with confidence greater than \(0.42\) are counted, and this threshold remains fixed during test evaluation.
+
+\subsubsection{Test-Set Counting Performance}
+
+\noindent Let \(n_{ic}\) denote the annotated count of class \(c\) in image \(i\). For \(N=50\) test images, the mean absolute error (MAE) for each class is:
+\[
+    \mathrm{MAE}_c=\frac{1}{N}\sum_{i=1}^{N}
+    \left|\hat{n}_{ic}-n_{ic}\right|.
+\]
+\noindent This measures how far the predicted count differs from the true count, on average, in components per image. We also report the count bias, 
+obtained by averaging the signed differences \(\hat{n}_{ic}-n_{ic}\). Positive values here indicate net over-counting, while negative values indicate 
+net under-counting.
+
+\begin{table}[h!]
+    \centering
+    \small
+    \begin{tabular}{ll|ccc}
+        \textbf{Detector} & \textbf{Class} & \textbf{Count MAE} & \textbf{Count bias} & \textbf{Exact count rate} \\
+        \hline
+        YOLO & LED       & \(0.100\) & \(+0.020\) & \(90\%\) \\
+             & Resistor  & \(0.140\) & \(-0.020\) & \(86\%\) \\
+             & Capacitor & \(0.040\) & \(-0.040\) & \(96\%\) \\
+        \hline
+        Faster R-CNN & LED       & \(0.220\) & \(-0.180\) & \(82\%\) \\
+                     & Resistor  & \(0.080\) & \(-0.040\) & \(92\%\) \\
+                     & Capacitor & \(0.060\) & \(-0.060\) & \(94\%\) \\
+    \end{tabular}
+    \caption{Component-counting performance of both detectors on the 50 original test images}
+    \label{tab:component-counting}
+\end{table}
+\noindent Table~\ref{tab:component-counting} displays the counting performance of our both detectors on the 50 original test images, using their validation-selected 
+counting thresholds of 0.42 and 0.93 for YOLO and Faster R-CNN respectively. Upon inspection of Table~\ref{tab:component-counting}, we observe that 
+YOLO achieves lower count MAE for LEDs and capacitors, but larger count MAE for resistors. Capacitors have the lowest count MAE for both detectors. 
+Summing the per-class MAE gives \(0.280\) for YOLO and \(0.360\) for Faster R-CNN, indicating a lower average sum of absolute count errors 
+per image for YOLO.
+
+\noindent Further, looking at Table~\ref{tab:component-counting}, we notice that Faster R-CNN has a negative count bias for all three classes, with the 
+largest under-counting bias occurring for LEDs. 
+One contributing factor could be that its high counting threshold (of 0.93) excludes some detections retained at its F1 operating threshold. 
+For YOLO, we observe that the resistor bias 
+is close to zero despite its higher count MAE, as over-counting and under-counting can cancel when signed errors are averaged.
+
+\noindent For an inventory check, all three quantities must be correct in the same image. We therefore calculate the exact inventory accuracy as:
+\[
+    A_{\mathrm{inventory}}=
+    \frac{1}{N}\sum_{i=1}^{N}
+    \mathbf{1}\!\left[\hat{n}_{ic}=n_{ic}\text{ for every class }c\right].
+\]
+\noindent From our runs, YOLO obtains an exact inventory accuracy of \(37/50=74\%\), while Faster R-CNN obtains \(36/50=72\%\). 
+Thus, for our testing set, YOLO produces the correct inventory for one additional test image, a difference of \(\frac{1}{50} = 0.02\rightarrow 2\%\) points. 
+Both detectors still produce at least one incorrect quantity in more than a quarter of the images, showing why counting is 
+evaluated separately from average precision. Further, count agreement does not guarantee correct detection of every object, 
+since a missed component and an additional detection of the same class can leave the count unchanged.
 
 \newpage
 
-\subsection{Qualitative Results}
-\label{sec:qualitativeresults}
+\subsection{Error Analysis}
+\label{sec:erroranalysis}
+
+\noindent Having compared the detection and counting performance, we now examine selected test images to understand the remaining errors. We consider missed components, 
+incorrect class predictions and the effect of confidence filtering on the inventory counts. 
+Detection examples use the validation-selected F1 thresholds of \(0.55\) for YOLO and \(0.84\) for Faster R-CNN (Section~\ref{sec:precision-recall-f1}). Where counting is discussed, 
+the corresponding thresholds are \(0.42\) and \(0.93\) (Section~\ref{sec:component-counting}).
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.46\textwidth]{images/test-45.png}
+    \hfill
+    \includegraphics[width=0.46\textwidth]{images/test-33.png}
+    \caption{Test images selected for analysis. Test image 45 (left) and test image 33 (right)}
+    \label{fig:error-original-images}
+\end{figure}
+
+\noindent Figure~\ref{fig:error-original-images} displays the test images that we are going to use for this error analysis. 
+For test image 45, we have:
+\begin{enumerate}
+    \item 4 LEDs
+    \item 1 Capacitor(s)
+    \item 1 Resistor(s)
+\end{enumerate}
+\noindent And for test image 33, we have:
+\begin{enumerate}
+    \item 3 LEDs 
+    \item 0 Capacitor(s)
+    \item 1 Resistor(s)
+\end{enumerate}
+\noindent We first
+examine the missed resistor in test image 45, before discussing
+the incorrect class prediction and the effect of confidence
+filtering in test image 33.
+\newpage
+
+\subsubsection{Missed Components}
+
+\noindent Figure~\ref{fig:error-missed-resistor} shows the predictions of both detectors on test image 45, which contains three LEDs and two resistors. YOLO detects all three LEDs but only one resistor, while Faster R-CNN detects all five components. The missed resistor lies close to the yellow LED and is partially obscured in the photograph. Compared with the exposed resistor near the top of the breadboard, less of its body and colour-band pattern is visible. After resizing the photograph to \(640\times640\), this already small region occupies fewer pixels, which may make its appearance harder to distinguish from the surrounding component leads and breadboard holes. Partial occlusion and the limited visible detail therefore provide plausible explanations for this error.
+
+\noindent However, the final output does not show whether the resistor received a low confidence score, was assigned an incorrect class at a lower score, or was removed during post-processing. Inspecting the predictions before filtering would be necessary to establish the exact cause.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.46\textwidth]{images/error-test45-yolo.png}
+    \hfill
+    \includegraphics[width=0.46\textwidth]{images/error-test45-fasterrcnn.png}
+    \caption{Predictions on test image 45 at confidence for YOLO (left) and Faster R-CNN (right)}
+    \label{fig:error-missed-resistor}
+\end{figure}
+
+\noindent This error also affects the inventory check. At its counting threshold, YOLO still counts only one resistor, whereas Faster R-CNN counts both. Hence, a high overall detection score does not prevent an incorrect component quantity in an individual image. The example illustrates a case in which Faster R-CNN recovers a component missed by YOLO. However, this does not establish that Faster R-CNN is consistently more robust to occlusion.
+
+\newpage
+
+\subsubsection{Incorrect Class Predictions}
+
+\noindent Taking a look at Figure~\ref{fig:error-classification}, we observe a different failure in test image 33. The image contains four LEDs, one resistor and one capacitor as stated in Section~\ref{sec:erroranalysis}. 
+Faster R-CNN predicts the yellow LED near the top of the breadboard as a capacitor, with a displayed confidence of approximately \(0.92\). The remaining five components are correctly matched at the 
+detection threshold. Consequently, the displayed detections contains: 
+\begin{enumerate}
+    \item 3 LEDs instead of 4 
+    \item 1 Resistor (correct)
+    \item 2 Capacitor instead of 1
+\end{enumerate}
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.46\textwidth]{images/error-test-conf084.png}
+    \hfill
+    \includegraphics[width=0.46\textwidth]{images/error-test-conf093.png}
+    \caption{Faster R-CNN predictions on test image 33 at confidence thresholds of \(0.84\) (left) and \(0.93\) (right)}
+    \label{fig:error-classification}
+\end{figure}
+
+\noindent Further, from Figure~\ref{fig:error-classification} we observe that at a lower threshold (\(0.84\)), the yellow LED is being classified as a capacitor, but a higher threshold (\(0.93\)) removes both the correctly detected capacitor and the wrongly detected one.
+
+\noindent The yellow LED lies immediately beside the large capacitor, with their outlines close together in the image. This may make the local appearance more difficult to distinguish, particularly where a predicted box includes visual information from neighbouring components. However, the prediction only confirms the classification error and does not prove that the neighbouring capacitor caused it. 
+This example also shows that a relatively high confidence score does not guarantee a correct class prediction.
 
 \newpage
 

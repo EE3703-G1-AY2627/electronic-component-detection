@@ -19,3 +19,6 @@ __pycache__/
 src/yolo/dataset.zip
 yolo-files/dataset.zip
 yolo-files/checkpoints/
+
+video/*.mp4
+submissions/Demo_Video.mp4
