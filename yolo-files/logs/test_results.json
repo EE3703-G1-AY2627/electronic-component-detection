@@ -1,0 +1,97 @@
+{
+  "checkpoint": "/home/w/wayne/yolo-files/checkpoints/bo_trial_02_best.pt",
+  "hyperparameters": {
+    "epochs": 30,
+    "learning_rate": 0.0005214297905300546,
+    "weight_decay": 0.0002481624443014984,
+    "batch_size": 32
+  },
+  "best_epoch": 29,
+  "operating_threshold": 0.55,
+  "test": {
+    "mAP50": 0.9956596187519794,
+    "mAP50_95": 0.5876266296716842,
+    "per_class": {
+      "LED": {
+        "GT boxes": 152,
+        "AP@0.5": 0.9989566698605348,
+        "AP@[.5:.95]": 0.5847707651872024,
+        "Precision": 0.9933333333333333,
+        "Recall": 0.9802631578947368,
+        "F1": 0.9867549668874173,
+        "TP": 149,
+        "FP": 1,
+        "FN": 3
+      },
+      "Resistor": {
+        "GT boxes": 53,
+        "AP@0.5": 0.9880221863954035,
+        "AP@[.5:.95]": 0.5241031511344756,
+        "Precision": 0.9791666666666666,
+        "Recall": 0.8867924528301887,
+        "F1": 0.9306930693069307,
+        "TP": 47,
+        "FP": 1,
+        "FN": 6
+      },
+      "Capacitor": {
+        "GT boxes": 50,
+        "AP@0.5": 1.0,
+        "AP@[.5:.95]": 0.6540059726933749,
+        "Precision": 1.0,
+        "Recall": 0.94,
+        "F1": 0.9690721649484536,
+        "TP": 47,
+        "FP": 0,
+        "FN": 3
+      }
+    }
+  },
+  "test_all_classes": {
+    "GT boxes": 255.0,
+    "AP@0.5": 0.9956596187519794,
+    "AP@[.5:.95]": 0.5876266296716842,
+    "Precision": 0.9918367346938776,
+    "Recall": 0.9529411764705882,
+    "F1": 0.972,
+    "TP": 243.0,
+    "FP": 2.0,
+    "FN": 12.0
+  },
+  "validation": {
+    "mAP50": 0.8571993944832327,
+    "mAP50_95": 0.47005620955191285
+  },
+  "inference_ms_mean": 10.605924108531326,
+  "inference_ms_std": 0.5782125259347266,
+  "parameters_total": 30889993,
+  "parameters_trainable": 30667593,
+  "counting": {
+    "count_threshold": 0.42,
+    "per_class": {
+      "LED": {
+        "Mean true count": 3.04,
+        "Mean predicted count": 3.06,
+        "Count MAE": 0.1,
+        "Count bias": 0.02,
+        "Exact count rate": 0.9
+      },
+      "Resistor": {
+        "Mean true count": 1.06,
+        "Mean predicted count": 1.04,
+        "Count MAE": 0.14,
+        "Count bias": -0.02,
+        "Exact count rate": 0.86
+      },
+      "Capacitor": {
+        "Mean true count": 1.0,
+        "Mean predicted count": 0.96,
+        "Count MAE": 0.04,
+        "Count bias": -0.04,
+        "Exact count rate": 0.96
+      }
+    },
+    "MAE_total": 0.28,
+    "exact_inventory_accuracy": 0.74
+  }
+}

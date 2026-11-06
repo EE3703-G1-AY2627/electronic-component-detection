@@ -1,3 +1,21 @@
 *.venv
 __pycache__/
 *.pyc
+
+*.DS_Store
+
+# LaTeX stuff
+*.aux
+*.fdb_latexmk
+*.fls
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.bbl
+*.blg
+
+# YOLOv8 ignores
+src/yolo/dataset.zip
+yolo-files/dataset.zip
+yolo-files/checkpoints/

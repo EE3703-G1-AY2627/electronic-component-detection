@@ -1,0 +1,30 @@
+{
+  "run_name": "yolov8s",
+  "best_map50": 0.8763340920224046,
+  "best_epoch": 15,
+  "best_path": "/home/w/wayne/ultralytics-files/checkpoints/yolov8s_best.pt",
+  "log_path": "/home/w/wayne/ultralytics-files/logs/yolov8s.csv",
+  "training_minutes": 2.6,
+  "parameters": {
+    "Backbone": {
+      "total": 5079712,
+      "trainable": 5079712
+    },
+    "Neck": {
+      "total": 3939840,
+      "trainable": 3939840
+    },
+    "Head": {
+      "total": 2117209,
+      "trainable": 2117193
+    },
+    "Total": {
+      "total": 11136761,
+      "trainable": 11136745
+    }
+  },
+  "epochs": 30,
+  "learning_rate": 0.0005214297905300546,
+  "weight_decay": 0.0002481624443014984,
+  "batch_size": 32
+}

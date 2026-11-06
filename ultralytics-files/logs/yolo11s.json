@@ -1,0 +1,30 @@
+{
+  "run_name": "yolo11s",
+  "best_map50": 0.8525730151937715,
+  "best_epoch": 17,
+  "best_path": "/home/w/wayne/ultralytics-files/checkpoints/yolo11s_best.pt",
+  "log_path": "/home/w/wayne/ultralytics-files/logs/yolo11s.csv",
+  "training_minutes": 2.3,
+  "parameters": {
+    "Backbone": {
+      "total": 5441984,
+      "trainable": 5441984
+    },
+    "Neck": {
+      "total": 3166400,
+      "trainable": 3166400
+    },
+    "Head": {
+      "total": 820569,
+      "trainable": 820553
+    },
+    "Total": {
+      "total": 9428953,
+      "trainable": 9428937
+    }
+  },
+  "epochs": 30,
+  "learning_rate": 0.0005214297905300546,
+  "weight_decay": 0.0002481624443014984,
+  "batch_size": 32
+}

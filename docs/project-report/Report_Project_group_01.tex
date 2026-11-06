@@ -1,0 +1,1950 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage{amsmath, amssymb, amsfonts}
+\usepackage{amsthm}
+\usepackage[numbers, sort&compress]{natbib}
+\renewcommand{\bibsection}{\section{\refname}}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{tikz}
+\usepackage{tabularx}
+\usetikzlibrary{positioning, decorations.pathreplacing}
+\usepackage{setspace}
+\usepackage[margin=0.5in]{geometry}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage[ruled, vlined, linesnumbered]{algorithm2e}
+\usepackage{enumitem}
+\SetArgSty{textnormal}
+\SetCommentSty{textit}
+\DontPrintSemicolon
+\SetKwProg{Fn}{Function}{:}{}
+\SetKw{KwDownTo}{downto}
+\SetKw{Break}{break}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+}
+\theoremstyle{definition}
+\newtheorem*{theorem}{\textbf{Theorem}}
+\newtheorem*{corollary}{Corollary}
+\newtheorem*{definition}{Definition}
+\newtheorem*{claim}{\textbf{Claim}}
+\newtheorem*{lemma}{Lemma}
+\newtheorem*{example}{Example}
+\newtheorem*{remark}{Remark}
+\setlength{\parskip}{0.7em}
+
+\setlist{itemsep=2pt, parsep=0pt, topsep=4pt, partopsep=0pt}
+
+
+\begin{document}
+
+\begin{titlepage}
+    \centering
+    \thispagestyle{empty}
+
+    \vspace*{1cm}
+
+    {\Large EE3703\par}
+    \vspace{0.4cm}
+    {\Large Group Project Report\par}
+
+    \vspace{2cm}
+
+    \rule{\textwidth}{0.5pt}
+    \vspace{0.6cm}
+
+    {\huge\bfseries Electronic Component Detection\par}
+
+    \vspace{0.6cm}
+
+    {\Large A Comparison of Faster R-CNN and YOLO\par}
+
+    \vspace{0.6cm}
+    \rule{\textwidth}{0.5pt}
+
+    \vspace{1.5cm}
+
+    {\Large\bfseries Project Group 01\par}
+
+    \vspace{0.8cm}
+
+    \begin{tabular}{ll}
+        \textbf{Name} & \textbf{Student ID} \\[0.3cm]
+        Asher Tan Shih & Student ID \\
+        Choy Wayne    & A0281123R    \\
+        Liu Jiaquan   & Student ID         \\
+        Saiful Imran   & Student ID         \\
+    \end{tabular}
+
+    \vfill
+
+    {\large Academic Year 2026/2027, Semester 1\par}
+
+    \vspace{1cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Overview}
+
+\noindent This report presents the implementation and evaluation
+of two object detection architectures for detecting electronic
+components:
+\begin{enumerate}
+    \item Two-stage detector: Faster R-CNN.
+    \item Single-stage detector: YOLO.
+\end{enumerate}
+
+\noindent The project focuses on detecting LEDs, resistors, and
+capacitors using a dataset combining publicly available images
+with original photographs collected by our group. The two
+architectures are compared in terms of detection performance
+and computational efficiency.
+
+\medskip
+
+\noindent The report first describes the dataset collection,
+annotation, and preprocessing procedures. It then details the
+model architectures, implementation choices, and training
+strategies. Finally, it presents the experimental results,
+compares the two detectors, and analyses their strengths,
+limitations, and failure cases.
+
+\newpage
+
+\section{Project Motivation and Significance}
+\noindent As Computer Engineering and Electrical Engineering students, members of our group have experienced difficulties identifying unfamiliar electronic components. These experiences motivated us to develop a photograph-based detection system to help first-year students recognise common components and prepare for laboratory sessions.
+
+\noindent Our project focuses on three component classes: LEDs, resistors, and capacitors. The intended workflow allows students to photograph their selected components, identify and count the components present, and compare these quantities with the laboratory requirements. This could help students identify missing or excess components before beginning circuit assembly.
+
+\noindent By supporting this preparation process, the system could reduce time spent checking and replacing incorrectly selected components, minimise interruptions during laboratory sessions, and reduce reliance on teaching assistants for routine component checks.
+
+\newpage
+
+\section{Dataset Execution}
+
+\newpage
+
+\section{Methodology \& Implementation}
+
+\subsection{The Backbone}
+\label{sec:resnet50}
+
+\noindent Our custom Faster R-CNN and YOLOv8-style detectors both use an ImageNet-pretrained ResNet-50~\cite{he2016deep} backbone for feature extraction. 
+Using the same backbone architecture provides a common feature-extraction basis for comparing the two detection approaches. ResNet-50 produces hierarchical feature maps 
+at progressively lower spatial resolutions, which are passed to the respective detectors for feature fusion, object localisation and classification. 
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/resnetarch.png}
+    \caption{ResNet Architecture}
+    \label{fig:resnetarch}
+\end{figure}
+
+\noindent Figure~\ref{fig:resnetarch} is reproduced from He et al.~\cite{he2016deep}, presenting the different ResNet configurations. As the name suggests, we are using the 50-layer configuration, which comprises an 
+initial convolution and max-pooling operation followed by four residual stages, which are \texttt{conv2\_x}, \texttt{conv3\_x}, \texttt{conv4\_x} and \texttt{conv5\_x}. As shown in Figure~\ref{fig:resnetarch}, for our 
+50-layer architecture, these stage consists of 3, 4, 6 and 3 residual blocks respectively. For simplicity, we shall denote their output feature maps by \(C_{2}\), \(C_{3}\), \(C_{4}\) and \(C_{5}\) in the following subsections.
+
+\noindent The spatial dimensions in Figure~\ref{fig:resnetarch}
+correspond to the $224\times224$ input used for ImageNet
+classification in the original paper. For our $640\times640$
+input images, the stage outputs are:
+\begin{align*}
+    C_2 &\in \mathbb{R}^{160\times160\times256}, \quad C_3 \in \mathbb{R}^{80\times80\times512}\\
+    C_4 &\in \mathbb{R}^{40\times40\times1024}, \quad C_5 \in \mathbb{R}^{20\times20\times2048}\\
+\end{align*}
+\noindent With the dimensions expressed as:
+\[
+    \text{height}\times\text{width}\times\text{channels}
+\]
+\noindent with the batch dimension omitted. The final average-pooling and classification layers are omitted, allowing the stage outputs to be used by the detector-specific feature-fusion networks.
+
+\noindent Figure~\ref{fig:resnet_features} summarises the flow of an input image through the ResNet-50 backbone. Each residual stage produces a feature map, as explained previously. As processing progresses, spatial
+resolution decreases while the number of channels increases, producing a hierarchy of features with different levels of spatial detail and semantic information.
+
+\newpage
+
+\begin{figure}[htbp]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        stage/.style={
+            draw,
+            rounded corners=2pt,
+            fill=blue!7,
+            text width=2.15cm,
+            minimum height=1.25cm,
+            align=center,
+            inner sep=4pt
+        },
+        feature/.style={
+            draw,
+            rounded corners=2pt,
+            fill=orange!10,
+            text width=2.15cm,
+            minimum height=1.25cm,
+            align=center,
+            inner sep=4pt,
+            font=\footnotesize
+        },
+        flow/.style={->, thick},
+        output/.style={->, thick, dashed}
+    ]
+
+    % Main feature-extraction pathway
+    \node[stage, text width=1.2cm, fill=gray!10]
+        (input) {Input\\[2pt]$640\times640$\\RGB};
+
+    \node[stage, text width=1.65cm, right=3mm of input]
+        (stem) {Initial conv\\$+$\\max pooling};
+
+    \node[stage, right=3mm of stem]
+        (stage2) {\texttt{conv2\_x}\\[3pt]3 residual blocks};
+
+    \node[stage, right=3mm of stage2]
+        (stage3) {\texttt{conv3\_x}\\[3pt]4 residual blocks};
+
+    \node[stage, right=3mm of stage3]
+        (stage4) {\texttt{conv4\_x}\\[3pt]6 residual blocks};
+
+    \node[stage, right=3mm of stage4]
+        (stage5) {\texttt{conv5\_x}\\[3pt]3 residual blocks};
+
+    \draw[flow] (input) -- (stem);
+    \draw[flow] (stem) -- (stage2);
+    \draw[flow] (stage2) -- (stage3);
+    \draw[flow] (stage3) -- (stage4);
+    \draw[flow] (stage4) -- (stage5);
+
+    % Feature maps extracted at the end of each stage
+    \node[feature, below=9mm of stage2]
+        (c2) {$C_2$\\[3pt]
+              $160\times160\times256$\\[2pt]
+              Stride 4};
+
+    \node[feature, below=9mm of stage3]
+        (c3) {$C_3$\\[3pt]
+              $80\times80\times512$\\[2pt]
+              Stride 8};
+
+    \node[feature, below=9mm of stage4]
+        (c4) {$C_4$\\[3pt]
+              $40\times40\times1024$\\[2pt]
+              Stride 16};
+
+    \node[feature, below=9mm of stage5]
+        (c5) {$C_5$\\[3pt]
+              $20\times20\times2048$\\[2pt]
+              Stride 32};
+
+    \draw[output] (stage2) -- (c2);
+    \draw[output] (stage3) -- (c3);
+    \draw[output] (stage4) -- (c4);
+    \draw[output] (stage5) -- (c5);
+
+    \end{tikzpicture}
+    \caption{ResNet-50 feature-extraction stages for our \(640\times 640\) input}
+    \label{fig:resnet_features}
+\end{figure}
+
+\newpage
+
+\subsection{Faster R-CNN}
+\label{sec:fasterrcnn}
+
+\newpage
+
+\subsection{YOLOv8}
+\label{sec:yolov8}
+
+\noindent For our single-stage detector, we implemented a custom YOLOv8-style architecture, with the neck and detection head following the YOLOv8s configuration. The model uses an ImageNet-pretrained ResNet-50 backbone,
+as described in Section~\ref{sec:resnet50}, providing a common feature-extraction backbone architecture for both detectors, hence allowing for a common basis for comparing their detection approaches. The following subsections explain the standard
+YOLOv8s architecture and the modifications made for our implementation.
+
+\subsubsection{Understanding the Architecture}
+\label{sec:understandingthearch}
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.90\textwidth]{images/high-level-architecture-yolov8.jpg}
+    \caption{YOLOv8 architecture}
+    \label{fig:yolov8architecture}
+\end{figure}
+
+\noindent Figure~\ref{fig:yolov8architecture} illustrates the standard YOLOv8 architecture~\cite{rangeking2023yolov8}, which serves as the reference
+design for our implementation. At a high level, the detector comprises three main components:
+\begin{enumerate}
+    \item A \textbf{Backbone} for feature extraction.
+    \item A \textbf{Neck} for feature fusion.
+    \item A \textbf{Detection head} for bounding box prediction and object classification.
+\end{enumerate}
+
+\noindent Given an input image \(\mathbf{x}\in\mathbb{R}^{640\times 640 \times 3}\), the backbone, which we denote by \(\mathcal{B}\), extracts feature maps at three resolutions:
+\[
+    \left(C_{3}, C_{4}, C_{5}\right) = \mathcal{B}(\mathbf{x})
+\]
+\noindent For the standard YOLOv8s backbone, these feature maps have the following dimensions:
+\begin{align*}
+    C_{3}&\in \mathbb{R}^{80\times80\times128} \\
+    C_{4}&\in\mathbb{R}^{40\times40\times256} \\
+    C_{5}&\in\mathbb{R}^{20\times20\times512}
+\end{align*}
+
+\noindent Given the dimensions of input \(\mathbf{x}\), we can see that the downsampling factors \(s_{i}\), \(i\in\left\{3, 4, 5\right\}\), are:
+\begin{align*}
+    s_{3} &= \frac{640}{80} = 8 \\
+    s_{4} &= \frac{640}{40} = 16 \\
+    s_{5} &= \frac{640}{20} = 32
+\end{align*}
+
+\noindent These feature maps represent the image at different levels of detail. Finer-resolution maps preserve more information about object positions and boundaries, while deeper, coarser-resolution maps capture more complex visual patterns useful for recognising objects.
+
+\noindent Then, the neck, denoted by \(\mathcal{N}\), combines information across these resolutions to produce three fused feature maps:
+\[
+    \left(P_{3}, P_{4}, P_{5}\right) = \mathcal{N}\left(C_{3}, C_{4}, C_{5}\right)
+\]
+\noindent In the standard YOLOv8s architecture, the final neck outputs have the same spatial dimensions and channel counts as the corresponding backbone outputs:
+\[
+    \operatorname{shape}(P_i) = \operatorname{shape}(C_i),
+    \qquad i\in\{3,4,5\}.
+\]
+Despite the dimensions for the neck matching those of the corresponding backbone outputs, the neck refines their contents by combining information from different levels, the implementation of which shall be discussed in Section~\ref{sec:featurefusionneck} subsequently. Each output can therefore incorporate both fine spatial detail and broader visual context. 
+
+\noindent Finally, the detection head, denoted by \(\mathcal{H}\), uses these fused feature maps to produce bounding box and class predictions:
+\[
+    \widehat{Y} = \mathcal{H}\left(P_{3}, P_{4}, P_{5}\right)
+\]
+\noindent Since each spatial location provides one candidate prediction, the three feature maps therefore provide a total of:
+\[
+    80^{2} + 40^{2} + 20^{2} = 8{,}400 \ \text{candidate predictions}
+\]
+
+\newpage
+
+\subsubsection{Reusable Building Blocks}
+\label{sec:reusablebuildingblocks}
+
+\noindent Our implementation uses three reusable building blocks, which are:
+\begin{itemize}
+    \item The \nameref{sec:convolutionblock}.
+    \item The \nameref{sec:bottleneckblock}.
+    \item The \nameref{sec:c2fblock}.
+\end{itemize}
+\noindent These blocks support channel adaptation, feature extraction and feature fusion across different parts of the detector. In this subsection, we shall present these blocks, along with their Python implementations.
+
+\newpage
+
+\paragraph{Convolution Block}
+\label{sec:convolutionblock}
+As shown in Figure~\ref{fig:conv_block_structure}, our convolution block takes in an input \(\mathbf{x}\), applies a 2D convolution, batch normalisation and a Sigmoid Linear Unit (SiLU) activation in sequence, producing an output \(\mathbf{y}\).
+
+\begin{figure}[h!]
+    \centering
+    \begin{tikzpicture}[
+        font=\small,
+        operation/.style={
+            draw,
+            rounded corners=2pt,
+            text width=2.5cm,
+            minimum height=1.1cm,
+            align=center,
+            inner sep=4pt
+        },
+        flow/.style={->, thick},
+        node distance=7mm
+    ]
+        \node (input) {Input $\mathbf{x}$};
+
+        \node[operation, fill=blue!10, right=of input]
+            (conv) {2D Convolution\\
+                    \texttt{Conv2d}};
+
+        \node[operation, fill=orange!12, right=of conv]
+            (bn) {Batch Normalisation\\
+                  \texttt{BatchNorm2d}};
+
+        \node[operation, fill=green!10, right=of bn]
+            (silu) {SiLU Activation\\
+                    \texttt{SiLU}};
+
+        \node[right=of silu] (output) {Output $\mathbf{y}$};
+
+        \draw[flow] (input) -- (conv);
+        \draw[flow] (conv) -- (bn);
+        \draw[flow] (bn) -- (silu);
+        \draw[flow] (silu) -- (output);
+    \end{tikzpicture}
+    \caption{Structure of the reusable \texttt{Conv} block.}
+    \label{fig:conv_block_structure}
+\end{figure}
+\noindent Mathematically, the block computes:
+\[
+    \mathbf{y} = \operatorname{Conv}\left(\mathbf{x}\right) = \operatorname{SiLU}\left(\operatorname{BN}\left(\operatorname{Conv2d}\left(\mathbf{x}\right)\right)\right)
+\]
+\noindent Where SiLU is given by:
+\[
+    \operatorname{SiLU}(x) = x\cdot\sigma\left(x\right) = \frac{x}{1+e^{-x}}
+\]
+\noindent allowing gradients for negative inputs, which slightly mitigates the dying ReLU problem. 
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/conv-block.png}
+    \caption{Python implementation of \texttt{Conv}}
+    \label{fig:conv-block}
+\end{figure}
+
+\noindent The Python implementation of the \texttt{Conv} block is displayed in Figure~\ref{fig:conv-block}. We construct this block using PyTorch's \texttt{nn.Conv2d}~\cite{pytorch_conv2d}, \texttt{nn.BatchNorm2d}~\cite{pytorch_batchnorm2d} and \texttt{nn.SiLU}~\cite{pytorch_silu}. Notably, we disable the convolutional bias (\texttt{bias=False}) since the subsequent 
+batch normalisation layer already includes a learnable shift. For the odd-sized kernels used in our implementation, padding is set to \(\left\lfloor\frac{k}{2}\right\rfloor\) for kernel size \(k\) as this preserves the spatial dimensions when the stride is \(1\) and halves the even spatial dimensions when stride is 2.
+
+\newpage
+
+\paragraph{Bottleneck Block}
+\label{sec:bottleneckblock}
+The \texttt{Bottleneck} block applies two consecutive \nameref{sec:convolutionblock} blocks, each with a \(3\times 3\) kernel, stride 1, padding 1. As mentioned in the implementation of the \nameref{sec:convolutionblock}, 
+this configuration preserves the spatial spatial dimensions. For an input \(\mathbf{x}\in\mathbb{R}^{H\times W\times c}\), the transformed features are:
+\[
+    F(\mathbf{x}) = \operatorname{Conv}_{2}\left(\operatorname{Conv}_{1}\left(\mathbf{x}\right)\right)
+\]
+\noindent Where \(\operatorname{Conv}_{2}\) and \(\operatorname{Conv}_{1}\) are separate instances of the convolution block, each with their own learned parameters.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/bottleneck-block.png}
+    \caption{Python implementation of \texttt{Bottleneck}}
+    \label{fig:bottleneckblock}
+\end{figure}
+
+\noindent Figure~\ref{fig:bottleneckblock} displays the Python implementation of the \texttt{Bottleneck} block, which is constructed using the \texttt{Conv} block as shown in Figure~\ref{fig:conv-block}. Notably, we observe that for both \texttt{Conv} instances, the input and output channel dimensions are equal, meaning that the channel dimension is preserved as well, along with the spatial dimensions. Further, we observe an optional shortcut, where the output \(\mathbf{y}\) of this \texttt{Bottleneck} block can be expressed mathematically as:
+\[
+    \mathbf{y} = \operatorname{Bottleneck}\left(\mathbf{x}\right) = \begin{cases}
+        \mathbf{x} + F(\mathbf{x}), & \text{with shortcut enabled} \\
+        F(\mathbf{x}), & \text{otherwise}
+    \end{cases}
+\]
+\noindent The addition of the input is allowed since spatial and channel dimensions remain unchanged throughout the block, where the shortcut provides a direct path for information and gradients, allowing the convolutional branch to learn a residual modification to the input. 
+
+\noindent In our neck, the Bottleneck shortcuts within
+the C2f modules are disabled, consistent with the standard
+YOLOv8 neck configuration. Consequently, these Bottleneck
+blocks produce:
+\[
+    \mathbf{y} = F(\mathbf{x}).
+\]
+\newpage
+
+\paragraph{C2f Block}
+\label{sec:c2fblock}
+The \texttt{C2f} block combines features that pass through different number of Bottleneck blocks. In our detector, it is used in both the top-down and bottom-up paths of the neck to process concatenated feature maps. 
+Its operations consists of an initial channel projection, channel splitting, sequential Bottleneck processing, concatenation and a final channel projection.
+
+\begin{algorithm}[H]
+    \caption{\textsc{C2fForward}\(\left(\mathbf{x}, c_{\text{out}}, n\right)\)}
+    \label{alg:c2f}
+    \(h\gets \left\lfloor\frac{c_{\text{out}}}{2}\right\rfloor\), \(c_{\text{in}}\gets\operatorname{Channels}(\mathbf{x})\)\;
+    \BlankLine
+    \(\mathbf{u}\gets
+    \operatorname{Conv}_{\text{in}}
+    \left(c_{\text{in}},2h,\mathbf{x}\right)\)\;
+    \((\mathbf{z}_0,\mathbf{z}_1)\gets
+    \operatorname{SplitChannels}(\mathbf{u},2)\)\;
+    \(\mathcal{L}\gets[\mathbf{z}_0,\mathbf{z}_1]\)\;
+    \BlankLine
+    \(\mathbf{v}\gets\mathbf{z}_1\)\;
+    \For{\(j\gets1\) \KwTo \(n\)}{
+        \(\mathbf{v}\gets
+        \operatorname{Bottleneck}_j(\mathbf{v})\)\;
+        Append \(\mathbf{v}\) to \(\mathcal{L}\)\;
+    }
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}(\mathcal{L})\)\;
+    \(\mathbf{y}\gets
+    \operatorname{Conv}_{\text{out}}
+    \left((n+2)h,c_{\text{out}},\mathbf{z}\right)\)\;
+    \BlankLine
+    \Return{\(\mathbf{y}\)}\;
+\end{algorithm}
+
+\noindent Algorithm~\ref{alg:c2f} shows the process. Here, $\operatorname{Conv}(a,b,\mathbf{x})$
+denotes a convolution block configured with $a$ input
+channels and $b$ output channels, applied to $\mathbf{x}$.
+Both convolution blocks use a $1\times1$ kernel and
+stride 1. Each Bottleneck preserves $h$ channels,
+and concatenation is performed along the channel dimension.
+
+\noindent The list $\mathcal{L}$ retains the two initial
+split feature maps and the output of each of the $n$
+Bottleneck blocks. Since each retained map contains $h$
+channels, their concatenation produces $(n+2)h$ channels.
+The final convolution block combines these features
+and projects them to $c_{\text{out}}$ channels, while
+preserving the input's spatial dimensions.
+
+\noindent The corresponding code for Algorithm~\ref{alg:c2f} is implemented in Python as shown in Figure~\ref{fig:c2fblock}, using the \nameref{sec:convolutionblock}, \nameref{sec:bottleneckblock} discussed previously.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \begin{tabular}{c}
+        \includegraphics[width=0.9\textwidth]{images/c2f2.png} \\
+        \includegraphics[width=0.9\textwidth]{images/c2f1.png}
+    \end{tabular}
+    \caption{Python implementation of \texttt{C2f}}
+    \label{fig:c2fblock}
+\end{figure}
+
+\newpage
+
+\subsubsection{Backbone Adaptation}
+\label{sec:yolov8-backbone}
+
+\noindent Our implementation replaces the standard YOLOv8s backbone with the ImageNet-pretrained ResNet-50 described in
+Section~\ref{sec:resnet50}. We supply its residual-stage outputs, \(C_{3}, C_{4}\) and \(C_{5}\) to the neck, corresponding to 
+downsampling factors of 8, 16 and 32 respectively.
+
+\noindent These feature maps have the same spatial resolutions as the corresponding outputs of the standard YOLOv8s backbone, 
+but contain 512, 1024 and 2048 channels respectively. To match the mentioned 128, 256 and 512 channels used by our YOLOv8s-style feature-fusion paths, 
+we introduce three channel-reduction blocks at the beginning of the neck, one per feature map. Each uses the \nameref{sec:convolutionblock} described earlier, configured with a \(1\times 1\) kernel and stride 1 (which preserves spatial dimensions, as mentioned before).
+
+\noindent Let us denote the adapted feature maps by \(R_{3}\), \(R_{4}\) and \(R_{5}\), the transformations are:
+\begin{align*}
+    R_{3} &= \operatorname{Conv}_{3}\left(512, 128, C_{3}\right)\in\mathbb{R}^{80\times80\times128} \\
+    R_{4} &= \operatorname{Conv}_{4}\left(1024, 256, C_{4}\right)\in\mathbb{R}^{40\times40\times256} \\
+    R_{5} &= \operatorname{Conv}_{5}\left(2048, 512, C_{5}\right)\in\mathbb{R}^{20\times20\times512}
+\end{align*}
+
+\subsubsection{Feature-Fusion Neck}
+\label{sec:featurefusionneck}
+
+\noindent Following the channel adaptation described in Section~\ref{sec:yolov8-backbone}, the adapted feature maps \(R_{3}\), \(R_{4}\) and \(R_{5}\) are then passed through our PAN-FPN neck.
+The neck combines information across these resolutions, allowing the detection features to incorporate both fine spatial detial and deeper semantic information. Fine spatial detail supports object localisation, while 
+semantic information supports recognition of the component classes.
+
+\noindent The feature-fusion process comprises two paths, which are namely a top-down path and a bottom-up path, where both paths use the \nameref{sec:c2fblock} described eaerlier to combine and refine features from different levels.
+\begin{enumerate}
+    \item \textbf{Top-down}: For this path, information is propagated from \(R_{5}\in\mathbb{R}^{20\times20\times512}\), which has the lowest spatial resolution, through \(R_{4}\in\mathbb{R}^{40\times40\times256}\) towards \(R_{3}\in\mathbb{R}^{80\times80\times128}\), which has the highest spatial resolution.
+    \item \textbf{Bottom-up}: For this path, the fused information is propogated in the opposite direction, from higher spatial resolutions to lower spatial resolutions.
+\end{enumerate}
+
+\begin{algorithm}[H]
+    \caption{\textsc{FeatureFusionNeck}\(\left(R_3,R_4,R_5\right)\)}
+    \label{alg:featurefusionneck}
+
+    \(\mathbf{u}\gets\operatorname{Upsample}(R_5,2)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{u},R_4]\right)\)\;
+    \(T_4\gets
+    \operatorname{C2fForward}\left(\mathbf{z},256,1\right)\)\;
+
+    \BlankLine
+    \(\mathbf{u}\gets\operatorname{Upsample}(T_4,2)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{u},R_3]\right)\)\;
+    \(P_3\gets
+    \operatorname{C2fForward}\left(\mathbf{z},128,1\right)\)\;
+
+    \BlankLine
+    \(\mathbf{d}\gets
+    \operatorname{Conv}_{\mathrm{down},3}
+    \left(128,128,P_3\right)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{d},T_4]\right)\)\;
+    \(P_4\gets
+    \operatorname{C2fForward}\left(\mathbf{z},256,1\right)\)\;
+
+    \BlankLine
+    \(\mathbf{d}\gets
+    \operatorname{Conv}_{\mathrm{down},4}
+    \left(256,256,P_4\right)\),
+    \(\mathbf{z}\gets
+    \operatorname{ConcatChannels}\left([\mathbf{d},R_5]\right)\)\;
+    \(P_5\gets
+    \operatorname{C2fForward}\left(\mathbf{z},512,1\right)\)\;
+
+    \BlankLine
+    \Return{\(\left(P_3,P_4,P_5\right)\)}\;
+\end{algorithm}
+
+\noindent Algorithm~\ref{alg:featurefusionneck} shows the high-level overview of the feature-fusion process, specific implementation details of which shall be discussed in the following subsections.
+
+\paragraph{Top-Down Feature Fusion}
+\label{sec:topdown}
+The top-down path first combines information from \(R_{5}\) with \(R_{4}\), which produces an intermediate feature map \(T_{4}\). 
+First, we apply nearest-neighbour upsampling to \(R_{5}\) with a scale factor of 2. Denoting this operation by \(\uparrow\), each value is repeated over a \(2\times 2\) region. For simplicity and illustration, consider a toy
+\(2\times 2\) feature map within a single channel, the upsampling operation performs the following:
+\[
+    \uparrow\left(\begin{bmatrix}
+        a & b \\ c & d
+    \end{bmatrix}\right) = \begin{bmatrix}
+        a & a & b & b \\ a & a & b & b \\ c & c & d & d \\ c & c & d & d
+    \end{bmatrix}
+\]
+\noindent Where as we can see, the spatial dimensions would be doubled after this operation. For our actual feature map \(R_{5}\), this operation is applied 
+independently to all 512 channels, doubling the spatial dimensions from \(20\times 20\) to \(40\times 40\), while preserving the channel count:
+\[
+    \uparrow\left(R_{5}\right) \in\mathbb{R}^{40\times40\times512}
+\]
+\noindent Where the upsampled feature map now matches the spatial dimensions of \(R_{4}\in\mathbb{R}^{40\times40\times256}\), which allows us to concatenate them along the channel dimension:
+\[
+    \operatorname{ConcatChannels}\left(\uparrow\left(R_{5}\right), R_{4}\right) = \left[\uparrow\left(R_{5}\right), R_{4}\right] \in \mathbb{R}^{40\times40\times768}
+\]
+\noindent Where the concatentation stacks the channels, and thus the channel is given by:
+\[
+    768 = 512 + 256
+\]
+\noindent Subsequently, we apply the C2f block, projecting the 768 input channels to 256 output channels. Following the argument order in Algorithm~\ref{alg:c2f}, this gives:
+\[
+    \boxed{T_{4} = \operatorname{C2fForward}\left(\left[\uparrow\left(R_{5}\right), R_{4}\right], 256, 1\right) \in \mathbb{R}^{40\times40\times256}}
+\]
+
+\noindent The process is then repeated to combine information from \(T_{4}\) with \(R_{3}\). First, upsampling \(T_{4}\) by a factor of \(2\) produces:
+\[
+    \uparrow\left(T_{4}\right) \in \mathbb{R}^{80\times80\times 256}
+\]
+\noindent And then we concatenate these features along the channel dimension to produce:
+\[
+    \operatorname{ConcatChannels}\left(\uparrow\left(T_{4}\right), R_{3}\right)=\left[\uparrow\left(T_{4}\right), R_{3}\right] \in \mathbb{R}^{80\times80\times384}
+\]
+\noindent Where similarly, the resultant channel number is given by:
+\[
+    384=256 + 128
+\]
+\noindent A second C2f block is then applied, projecting the 384 input channels to 128 output channels:
+\[
+    \boxed{P_{3} = \operatorname{C2fForward}\left(\left[\uparrow\left(T_{4}\right), R_{3}\right], 128, 1\right)\in\mathbb{R}^{80\times80\times128}}
+\]
+\paragraph{Bottom-Up Feature Fusion}
+\label{sec:bottomupfeaturefusion}
+The bottom-up path begins with \(P_{3}\) as obtained by the \nameref{sec:topdown}, where we propagate
+the fused information from higher spatial resolution towards lower spatial resolutions. First, we downsample \(P_{3}\) 
+to match the spatial dimensions of \(T_{4}\), before concatenating and processing them to produce \(P_{4}\).
+
+\noindent Unlike the nearest-neighbour upsampling used in the top-down path, downsampling uses our \nameref{sec:convolutionblock}, with:
+\begin{itemize}
+    \item Kernel size: \(3\times 3\) 
+    \item Stride: \(2\)
+\end{itemize}
+\noindent Where the padding is obtained as explained in Section~\ref{sec:convolutionblock} as:
+\[
+    \left\lfloor\frac{k}{2}\right\rfloor = \left\lfloor\frac{3}{2}\right\rfloor = 1
+\]
+\noindent As mentioned, this configuration (odd kernel with stride 2) will halve the spatial dimension. Further, we configure this block with:
+\[
+    \text{input channels} = \text{output channels} = 128
+\]
+\noindent Which preserves the channel count. Let us denote this downsampling operation by \(\downarrow_{3}\), we have that:
+\[
+    \downarrow_{3}\left(P_{3}\right) = \operatorname{Conv}_{\downarrow, 3}\left(128, 128, P_{3}\right)\in\mathbb{R}^{40\times40\times128}
+\]
+\noindent Where we observe that the spatial dimension of the downsampled feature map now matches that of \(T_{4}\) as in the \nameref{sec:topdown}, hence allowing for the concatenation along the channel dimension:
+\[
+    \operatorname{ConcatChannels}\left(\downarrow_{3}\left(P_{3}\right), T_{4}\right) = \left[\downarrow_{3}\left(P_{3}\right), T_{4}\right] \in \mathbb{R}^{40\times40\times384}
+\]
+\noindent The resulting channel count is given by:
+\[
+    384 = 256 + 128
+\]
+\noindent And subsequently, we apply the C2f block, projecting the 384 input channels to 256 output channels:
+\[
+    \boxed{
+        P_4 =
+        \operatorname{C2fForward}
+        \left(
+            \left[\downarrow_3(P_3),T_4\right],
+            256,1
+        \right) \in \mathbb{R}^{40\times40\times256}
+    }
+\]
+\noindent This process is then repeated to combine information from \(P_{4}\) with \(R_{5}\). We use a separate convolution block with the same setting (\(3\times 3 \) kernel and stride 2), to downsample \(P_{4}\) by 2 and preserve the channels. Denoting this as \(\downarrow_{4}\), we have:
+\[
+    \downarrow_{4}\left(P_{4}\right) = \operatorname{Conv}_{\downarrow, 4} \left(256, 256, P_{4}\right) \in \mathbb{R}^{20\times20\times256}
+\]
+\noindent Which matches the \(20\times20\) spatial dimensions of \(R_{5}\). Concatenating these feature maps along the channel dimension produces: 
+\[
+    \operatorname{ConcatChannels}\left(\downarrow_{4}\left(P_{4}\right), R_{5}\right) = \left[\downarrow_{4}\left(P_{4}\right), R_5\right]\in\mathbb{R}^{20\times20\times768}
+\]
+\noindent Where similarly, the resulting channel count is obtained by:
+\[
+    768 = 256 + 512
+\]
+\noindent Lastly, a C2f block combines and refines these features, projecting the 768 input channels to 512 output channels:
+\[
+    \boxed{
+        P_5 =
+        \operatorname{C2fForward}
+        \left(
+            \left[\downarrow_4(P_4),R_5\right],
+            512,1
+        \right)\in\mathbb{R}^{20\times20\times512}
+    }
+\]
+
+\bigskip
+
+\noindent For both the \nameref{sec:topdown} and \nameref{sec:bottomupfeaturefusion} all the \nameref{sec:c2fblock}s contain one \nameref{sec:bottleneckblock} with the shortcut disabled. Putting it all together, the top-down and bottom-up paths produce the three neck outputs:
+\[
+    P_3\in\mathbb{R}^{80\times80\times128},\qquad
+    P_4\in\mathbb{R}^{40\times40\times256},\qquad
+    P_5\in\mathbb{R}^{20\times20\times512}
+\]
+\noindent Which are exactly the outputs returned by Algorithm~\ref{alg:featurefusionneck}. 
+
+\noindent The corresponding Python code implementation of Algorithm~\ref{alg:featurefusionneck} is displayed in Figure~\ref{fig:featurefusionneck}, where we observe the use of 
+our \nameref{sec:convolutionblock}, \nameref{sec:c2fblock} as required. As in the code, we are using Pytorch's \texttt{nn.Upsample}~\cite{pytorch_upsample} for the upsampling operations as described in the \nameref{sec:featurefusionneck} implementation.
+Further, the adapted feature maps, \(R_{3}\), \(R_{4}\) and \(R_{5}\) as mentioned in Section~\ref{sec:yolov8-backbone} are directly obtained in Figure~\ref{fig:featurefusionneck} as \texttt{self.reduce\_c3}, \texttt{self.reduce\_c4} and \texttt{self.reduce\_c5} respectively.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \begin{tabular}{c}
+        \includegraphics[width=0.9\textwidth]{images/fusion1.png} \\
+        \includegraphics[width=0.9\textwidth]{images/fusion2.png}
+    \end{tabular}
+    \caption{Python implementation of the Feature Fusion Neck}
+    \label{fig:featurefusionneck}
+\end{figure}
+
+\newpage
+
+\subsubsection{Detection Head}
+\label{sec:yolov8head}
+
+\noindent Following the canonical YOLOv8 architecture from Figure~\ref{fig:yolov8architecture}, the detection head receives the three fused feature maps: 
+\[
+    P_3\in\mathbb{R}^{80\times80\times128},\qquad
+    P_4\in\mathbb{R}^{40\times40\times256},\qquad
+    P_5\in\mathbb{R}^{20\times20\times512}
+\]
+\noindent produced by the \nameref{sec:featurefusionneck}. For simplicity, in the following subsections, we shall denote the feature maps by an index \(i\), where \(P_{i}\in\mathbb{R}^{H_{i}\times W_{i}\times c_{i}}\) for \(i\in\left\{3, 4, 5\right\}\). At each spatial resolution, the head applies two separate branches, which are namely:
+\begin{enumerate}
+    \item \textbf{Bounding-box regression}: Predicts distributions for the distances from the center of each grid cell to the left, top, right and bottom edges of a bounding box. These distributions are then used to obtain the predicted box coordinates.
+    \item \textbf{Classification}: For our case, this branch produces three class logits at each grid cell, one for each component class:
+        \begin{enumerate}[label=\alph*)]
+            \item LED 
+            \item Resistor 
+            \item Capacitor
+        \end{enumerate}
+\end{enumerate}
+
+\noindent We shall detail the formulation and implementation of these branches in the following paragraphs, following YOLOv8s detection-head design.
+
+\paragraph{Bounding-Box Regression} 
+\label{sec:bboxregression}
+For each of the feature maps, the bounding-box regression branch applies two consecutive \nameref{sec:convolutionblock}s, followed by a final \(1\times 1\) convolution. The first two blocks serve as a feature extractor, while the final convolution produces the bounding-box distribution logits.
+
+\noindent Rather than predicting four bounding-box coordinates, our branch produces four groups of logits, which corresponds to the distances from the grid-cell centre to the left, top, right and bottom edges of the box.
+Each group consists of \(K=16\) logits, corresponding to distance bins numbered \(0,\ldots,15\). Consequently, we get that the number of output channels per spatial location for this branch is:
+\[
+    4K = 4(16) = 64
+\]
+
+\noindent In our implementation, both of our \nameref{sec:convolutionblock}s are configured with 64 output channels, a \(3\times3\) kernel and stride 1. As described in Section~\ref{sec:convolutionblock}, the padding here is therefore 1, and this configuration preserves the spatial dimensions.
+
+\noindent For an input feature map \(P_{i}\), the two blocks compute:
+\begin{align*}
+    U_i &=
+    \operatorname{Conv}_{i,1}^{\text{bbox}}(c_i,64,P_i)
+    \in\mathbb{R}^{H_i\times W_i\times64}, \\
+    V_i &=
+    \operatorname{Conv}_{i,2}^{\text{bbox}}(64,64,U_i)
+    \in\mathbb{R}^{H_i\times W_i\times64}.
+\end{align*}
+\noindent Subsequently, we apply a \(1\times 1\) convolution using Pytorch's \texttt{nn.Conv2d}~\cite{pytorch_conv2d}, denoted by \(\operatorname{Conv2d}\), with a stride of 1 and padding of 0 to obtain the output:
+\[
+    Z_{i} = \operatorname{Conv2d}_{i, \text{out}}^{\text{bbox}}\left(64, 64, V_{i}\right)\in\mathbb{R}^{H_{i}\times W_{i}\times 64}
+\]
+\noindent \textcolor{magenta}{Note: This final operation is a vanilla PyTorch convolution, and does not include the batch normalisation and SiLU as introduced in our implemented convolution blocks.}
+
+\medskip
+\noindent Thus, applying the regression branches to the three neck output produces:
+\[
+    Z_3\in\mathbb{R}^{80\times80\times64},\qquad
+    Z_4\in\mathbb{R}^{40\times40\times64},\qquad
+    Z_5\in\mathbb{R}^{20\times20\times64}
+\]
+\noindent Where each output uses a separate regression branch with its own learned parameters.
+
+\noindent Now, at any singular spatial location, we organise the 64 logits into four vectors, 
+\[
+    \mathbf{z} = \begin{bmatrix}
+        \mathbf{z}_{l} \\ \mathbf{z}_{t} \\ \mathbf{z}_{r} \\ \mathbf{z}_{b}
+    \end{bmatrix} = \begin{bmatrix}
+        \underbrace{z_{l, 0}, \dots, z_{l, 15}}_{\text{Left}}, \underbrace{z_{t,0},\dots, z_{t,15}}_{\text{Top}}, \underbrace{z_{r,0},\dots, z_{r,15}}_{\text{Right}}, \underbrace{z_{b,0},\dots, z_{b,15}}_{\text{Bottom}} 
+    \end{bmatrix}^{\top} \in \mathbb{R}^{64}
+\]
+\noindent denoted as \(\mathbf{z}_{l}\), \(\mathbf{z}_{t}\), \(\mathbf{z}_{r}\) and \(\mathbf{z}_{b}\) for the left, top, right and bottom edge distances respectively. These are raw logits, therefore, we first convert the values into probability distributions before the distances can be calculated.
+
+\noindent For the edge \(E\in\left\{l, t, r, b\right\}\), we apply the the softmax function defined as:
+\[
+    \operatorname{Softmax}\left(z_{i}\right) = \frac{e^{z_{i}}}{\sum_{j=1}^{n}e^{z_{j}}}
+\]
+\noindent over the 16 logits. The probability assigned to distance bin \(k\in\left[0, 15\right]\) is therefore:
+\[
+    p_{E, k} = \operatorname{Softmax}\left(z_{E, k}\right) = \frac{e^{z_{E, k}}}{\sum_{j=0}^{15}e^{z_{E, j}}}\in\left[0,1\right]
+\]
+\noindent We then obtain the predicted distance for each edge by taking the weighted sum/expected value of its distribution:
+\[
+    \boxed{\hat{d}_{E} = \sum_{k=0}^{15}k\cdot p_{E, k}}
+\]
+\noindent From which the left, top, right and bottom predicted distances are represented as:
+\[
+    \hat{d}_l,\hat{d}_t,\hat{d}_r,\hat{d}_b
+\]
+\noindent These distances are measured in feature-grid units. At level \(i\), multiplying by the corresponding downsampling factor \(s_{i}\) as mentioned in Section~\ref{sec:understandingthearch} converts them into input-image pixels, 
+\[
+    \hat{d}_{E, \text{pixels}} = s_{i}\hat{d}_{E}
+\]
+
+\noindent To obtain the bounding-box coordinates, we first define the reference point from which these distances are measured. For a grid cell at row \(u\) and column \(v\) of feature map \(P_{i}\), using zero-based indexing, its centre is:
+\[
+    \mathbf{a} = \begin{bmatrix}
+        a_{x} \\ a_{y}
+    \end{bmatrix} = \begin{bmatrix}
+        0.5 + v \\ 0.5 + u
+    \end{bmatrix}
+\]
+\noindent In feature-grid units, where the 0.5 offset is added as it places the reference point at the centre of the cell. We shall refer to this point as an \textit{anchor point}. The predicted distances \(\hat{d}_l,\hat{d}_t,\hat{d}_r,\hat{d}_b\) specify how far each
+edge lies from this anchor point. Subtracting the left and top
+distances gives the top-left corner, while adding the right and
+bottom distances gives the bottom-right corner:
+\[
+    \begin{aligned}
+        \hat{x}_{1,\text{grid}} &= a_x - \hat{d}_l,
+        &\qquad
+        \hat{y}_{1,\text{grid}} &= a_y - \hat{d}_t \\
+        \hat{x}_{2,\text{grid}} &= a_x + \hat{d}_r,
+        &\qquad
+        \hat{y}_{2,\text{grid}} &= a_y + \hat{d}_b
+    \end{aligned}
+\]
+\noindent Where the horizontal coordinate (\(x\)) increases towards the right, while the vertical coordinate (\(y\)) increases downwards. We then multiply these coordinates by the corresponding downsampling factor \(s_{i}\) to convert them into
+pixels of the \(640\times 640\) input image:
+\[
+    \boxed{
+        \begin{bmatrix}
+            \hat{x}_1 \\
+            \hat{y}_1 \\
+            \hat{x}_2 \\
+            \hat{y}_2
+        \end{bmatrix}
+        =
+        s_i
+        \begin{bmatrix}
+            a_x - \hat{d}_l \\
+            a_y - \hat{d}_t \\
+            a_x + \hat{d}_r \\
+            a_y + \hat{d}_b
+        \end{bmatrix}
+    }
+\]
+
+\paragraph{Classification}
+\label{sec:yolov8classification}
+
+For each of the feature maps, the classification branch applies two
+consecutive \nameref{sec:convolutionblock}s, followed by a final
+\(1\times1\) convolution. The first two blocks extract features for
+classifying the components, while the final convolution produces
+one logit for each of our three classes: LED, resistor and capacitor.
+
+\noindent In our implementation, both of the
+\nameref{sec:convolutionblock}s are configured with 128 output
+channels, a \(3\times3\) kernel and stride 1. As described in
+Section~\ref{sec:convolutionblock}, the padding is therefore 1,
+and this configuration preserves the spatial dimensions.
+
+\noindent For an input feature map \(P_i\), the two blocks compute:
+\begin{align*}
+    U_i^{\mathrm{cls}}
+    &=
+    \operatorname{Conv}_{i,1}^{\mathrm{cls}}
+    \left(c_i,128,P_i\right)
+    \in\mathbb{R}^{H_i\times W_i\times128}, \\
+    V_i^{\mathrm{cls}}
+    &=
+    \operatorname{Conv}_{i,2}^{\mathrm{cls}}
+    \left(128,128,U_i^{\mathrm{cls}}\right)
+    \in\mathbb{R}^{H_i\times W_i\times128}.
+\end{align*}
+
+\noindent Subsequently, we apply a \(1\times1\) convolution
+using PyTorch's \texttt{nn.Conv2d}~\cite{pytorch_conv2d}, with stride 1 and padding 0,
+to project the 128 channels to three class logits:
+\[
+    Q_i =
+    \operatorname{Conv2d}_{i,\mathrm{out}}^{\mathrm{cls}}
+    \left(128,3,V_i^{\mathrm{cls}}\right)
+    \in\mathbb{R}^{H_i\times W_i\times3}.
+\]
+\noindent As with the final convolution in the \nameref{sec:bboxregression} branch,
+this operation does not include batch normalisation or SiLU,
+allowing it to produce raw logits.
+
+\noindent Thus, applying the classification branches to the three
+neck outputs produces:
+\[
+    Q_3\in\mathbb{R}^{80\times80\times3},\qquad
+    Q_4\in\mathbb{R}^{40\times40\times3},\qquad
+    Q_5\in\mathbb{R}^{20\times20\times3}
+\]
+
+\noindent At any singular spatial location, the three logits
+can be represented by:
+\[
+    \mathbf{q} =
+    \begin{bmatrix}
+        q_{\mathrm{LED}} \\
+        q_{\mathrm{Resistor}} \\
+        q_{\mathrm{Capacitor}}
+    \end{bmatrix}
+    \in\mathbb{R}^{3}.
+\]
+\noindent To obtain the class scores during inference, we apply
+the sigmoid function independently to each logit. For a class
+\(c\in\{\mathrm{LED},\mathrm{Resistor},\mathrm{Capacitor}\}\),
+its score is:
+\[
+    \boxed{
+        p_c = \sigma(q_c) = \frac{1}{1+e^{-q_c}}
+    }
+\]
+\noindent Each score lies between 0 and 1. Unlike the softmax
+used over the distance bins in \nameref{sec:bboxregression},
+these sigmoid scores are computed independently and are not
+required to sum to 1. Consequently, a background location can
+receive low scores for all three component classes.
+
+\noindent Our classification branch therefore requires only
+three output channels, with no additional background class.
+The head also does not include a separate objectness branch, as
+the class scores can be used directly when filtering candidate
+detections during inference.
+
+\paragraph{Combined Head Outputs}
+\label{sec:combinedheadoutputs}
+Following the \nameref{sec:bboxregression} and \nameref{sec:yolov8classification} branches,
+each feature map \(P_i\) produces two
+output tensors:
+\[
+    Z_i\in\mathbb{R}^{H_i\times W_i\times64},
+    \qquad
+    Q_i\in\mathbb{R}^{H_i\times W_i\times3}.
+\]
+\noindent where \(Z_i\) contains the bounding-box distribution logits,
+while \(Q_i\) contains the class logits. To combine predictions
+across the three spatial resolutions, we first flatten the spatial
+dimensions of each output.
+
+\noindent For each feature map, flattening combines the height
+and width dimensions into a single dimension containing
+\(H_iW_i\) spatial locations. Denoting the flattened outputs by
+\(\widetilde{Z}_i\) and \(\widetilde{Q}_i\), we obtain:
+\[
+    \widetilde{Z}_i\in\mathbb{R}^{H_iW_i\times64},
+    \qquad
+    \widetilde{Q}_i\in\mathbb{R}^{H_iW_i\times3}.
+\]
+\noindent Each row therefore corresponds to one grid cell,
+containing its 64 bounding-box distribution logits or three
+class logits respectively.
+
+\noindent Applying this operation to the three levels gives:
+\begin{align*}
+    \widetilde{Z}_3\in\mathbb{R}^{6400\times64},
+    &\qquad
+    \widetilde{Q}_3\in\mathbb{R}^{6400\times3} \\
+    \widetilde{Z}_4\in\mathbb{R}^{1600\times64},
+    &\qquad
+    \widetilde{Q}_4\in\mathbb{R}^{1600\times3} \\
+    \widetilde{Z}_5\in\mathbb{R}^{400\times64},
+    &\qquad
+    \widetilde{Q}_5\in\mathbb{R}^{400\times3}
+\end{align*}
+
+\noindent Subsequently, we then concatenate these outputs along
+the spatial-location dimension, preserving the order
+\(P_3\), \(P_4\), \(P_5\):
+\[
+    Z =
+    \begin{bmatrix}
+        \widetilde{Z}_3 \\
+        \widetilde{Z}_4 \\
+        \widetilde{Z}_5
+    \end{bmatrix}
+    \in\mathbb{R}^{8400\times64},
+    \qquad
+    Q =
+    \begin{bmatrix}
+        \widetilde{Q}_3 \\
+        \widetilde{Q}_4 \\
+        \widetilde{Q}_5
+    \end{bmatrix}
+    \in\mathbb{R}^{8400\times3}.
+\]
+\noindent Where the total number of candidate predictions, \(N\), is given by:
+\[
+    N = 80^2 + 40^2 + 20^2
+      = 6400 + 1600 + 400
+      = 8400.
+\]
+\noindent The same ordering is used for both branches and for
+anchor-point generation. Thus, we have that row \(j\) of \(Z\) and
+row \(j\) of \(Q\) describe the bounding-box distribution and
+class predictions associated with the same anchor point.
+
+\paragraph{Bias Initialisation}
+\label{sec:headbiasinitialisation}
+Before training, we initialise the biases of the final
+\(1\times1\) convolutions in both prediction branches.
+These biases determine the initial contribution to the
+output logits independently of the input features, and
+remain learnable during training.
+
+\noindent For the bounding-box regression branch, all 64
+output biases at each level are initialised to 1.
+Since every distance bin receives the same bias, this
+initialisation does not favour any particular bin.
+When the initial logits are approximately equal, applying
+softmax produces an approximately uniform distribution:
+\[
+    p_{E,k}\approx\frac{1}{16},
+    \qquad
+    E\in\{l,t,r,b\},
+    \quad
+    k\in\{0,\ldots,15\}.
+\]
+\noindent Therefore, we have that the initial predicted distance for each of the edges, \(E\), is approximately:
+\[
+    \hat{d}_{E} \approx \sum_{k=0}^{15}k\cdot\frac{1}{16} = \sum_{k=1}^{15}k\cdot\frac{1}{16} = \frac{1}{16}\cdot \frac{15(15+1)}{2} = \frac{1}{16}\cdot\frac{240}{2} = 7.5
+\]
+\noindent in feature-grid units. Here, we note that the distribution is only
+approximately uniform as the output logits also
+depend on the convolution weights and input features.
+
+\medskip
+
+\noindent For the classification branch, we initialise
+the bias for each class at level \(i\) as:
+\[
+    b_{\mathrm{cls},i}
+    =
+    \ln\left(
+        \frac{5}{n_c(640/s_i)^2}
+    \right),
+\]
+\noindent where \(n_c=3\) is the number of component
+classes, \(s_i\) is the corresponding downsampling factor,
+and \((640/s_i)^2\) is the number of prediction locations
+at that level. This bias initialisation is transcribed from Ultralytics' \texttt{Detect.bias\_init} method~\cite{ultralytics_detect_bias_init}, as shown in Figure~\ref{fig:biasinit}.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/ultralyticsbiasinit.png} 
+    \caption{Ultralytics' \texttt{Detect.bias\_init} method}
+    \label{fig:biasinit}
+\end{figure}
+
+\newpage
+
+\noindent Having described the two prediction branches (\nameref{sec:bboxregression} and \nameref{sec:yolov8classification}),
+their combined outputs (\nameref{sec:combinedheadoutputs}) and bias initialisation (\nameref{sec:headbiasinitialisation}), we now
+present the corresponding Python implementation. For readability, we present selected code excerpts
+illustrating the construction and forward pass of the detection
+head. The complete implementation is provided in the submitted
+\texttt{YOLO\_Project.ipynb}.
+
+\noindent Figure~\ref{fig:constructionofbranches} shows the construction of the regression and classification branches. As seen in the code, we use PyTorch's \texttt{nn.ModuleList}~\cite{pytorch_modulelist} to register three separate branches for each task, one per feature level, as explained in an earlier section.
+Within each branch, \texttt{nn.Sequential}~\cite{pytorch_sequential} applies two instances of our \nameref{sec:convolutionblock}, followed by a final \texttt{nn.Conv2d}~\cite{pytorch_conv2d} layer, as described.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/constructionofbranches.png}
+    \caption{Construction of the detection-head branches}
+    \label{fig:constructionofbranches}
+\end{figure}
+
+\newpage
+
+\noindent Figure~\ref{fig:headforward} implements the operations
+described in \nameref{sec:combinedheadoutputs}. In our code,
+the branch outputs use the ordering
+\(B\times C\times H_i\times W_i\), where \(B\) is the batch size.
+The \texttt{flatten(2)} operation~\cite{pytorch_tensor_flatten}
+combines the height and width dimensions, while
+\texttt{torch.cat(..., dim=2)}~\cite{pytorch_cat}
+concatenates the three feature levels.
+Finally, \texttt{permute(0, 2, 1)}~\cite{pytorch_tensor_permute}
+places the channels last, producing:
+\[
+    \texttt{box\_distributions}
+    \in\mathbb{R}^{B\times8400\times64},
+    \qquad
+    \texttt{cls\_logits}
+    \in\mathbb{R}^{B\times8400\times3}
+\]
+\noindent Where both outputs contain raw logits as previously mentioned.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/headforward.png}
+    \caption{Flattening and concatenation of detection-head outputs}
+    \label{fig:headforward} 
+\end{figure}
+
+\newpage
+
+\subsubsection{Label Assignment and Loss Functions}
+\label{sec:yolov8loss}
+
+\noindent The detection head produces \(8400\) candidate
+predictions per image, while each image generally contains
+far fewer annotated objects. Before computing the training
+loss, we therefore need to determine which candidate
+predictions should be associated with each ground-truth
+object. This process is known as \textit{label assignment}.
+
+\noindent Our implementation uses a task-aligned assigner,
+which considers both the predicted score for the
+ground-truth class and the overlap between the predicted
+and ground-truth bounding boxes. The resulting assignments
+provide the classification and bounding-box targets used
+to train the detector.
+
+\noindent In the following paragraphs, we first introduce
+the bounding-box overlap measures used in our implementation,
+before describing label assignment and the three loss
+components: classification loss, bounding-box regression
+loss and Distribution Focal Loss.
+
+\paragraph{Bounding-Box Overlap}
+\label{sec:bboxoverlap}
+
+Before describing label assignment and the loss functions,
+we first introduce the measures we used to compare predicted
+bounding boxes with ground-truth boxes. Our implementation
+uses \textbf{Intersection over Union} (IoU) and \textbf{Complete IoU} (CIoU).
+
+\medskip
+
+\noindent \textbf{Intersection over Union (IoU).}
+Let the predicted and ground-truth bounding boxes be
+denoted by \(\widehat{{B}}\) and
+\({B}^{\mathrm{gt}}\) respectively.
+IoU measures their overlap by dividing the intersection
+area by the union area:
+\[
+    \boxed{
+        \operatorname{IoU}
+        \left(\widehat{{B}},{B}^{\mathrm{gt}}\right)
+        =
+        \frac{
+            \left|\widehat{{B}}
+            \cap{B}^{\mathrm{gt}}\right|
+        }{
+            \left|\widehat{{B}}
+            \cup{B}^{\mathrm{gt}}\right|
+        } \in [0, 1]
+    }
+\]
+
+\noindent The resulting IoU lies in the interval \([0,1]\), where
+a value of 1 indicates perfectly matching boxes,
+while a value of 0 indicates no overlapping area.
+
+\noindent However, IoU alone does not distinguish between
+different non-overlapping predictions, since they all
+receive a value of 0. To also account for the relative
+positions and proportions of the boxes, we use CIoU.
+
+\medskip
+
+\noindent \textbf{Complete IoU (CIoU).}
+CIoU~\cite{zheng2019distanceiou} extends IoU by subtracting
+two additional penalties: one for the distance between
+the box centres, and another for the difference in
+their aspect ratios:
+\[
+    \boxed{
+        \operatorname{CIoU}
+        =
+        \operatorname{IoU}
+        -
+        \frac{
+            \rho^2\left(
+                \widehat{\mathbf{b}},
+                \mathbf{b}^{\mathrm{gt}}
+            \right)
+        }{c^2}
+        -
+        \alpha v
+    }
+\]
+\noindent We detail these two penalties below:
+
+\begin{enumerate}
+    \item \textbf{Centre-distance penalty.}
+    Let \(\widehat{\mathbf{b}}=(\hat{x}_c,\hat{y}_c)\)
+    and \(\mathbf{b}^{\mathrm{gt}}=(x_c^{\mathrm{gt}},
+    y_c^{\mathrm{gt}})\) denote the centres of the
+    predicted and ground-truth boxes. Their squared
+    Euclidean distance is:
+    \[
+        \rho^2\left(
+            \widehat{\mathbf{b}},\mathbf{b}^{\mathrm{gt}}
+        \right)
+        =
+        (\hat{x}_c-x_c^{\mathrm{gt}})^2
+        +
+        (\hat{y}_c-y_c^{\mathrm{gt}})^2.
+    \]
+    Here, \(c\) is the diagonal length of the smallest
+    axis-aligned rectangle enclosing both boxes.
+    Dividing by \(c^2\) normalises the centre-distance
+    penalty relative to this enclosing rectangle.
+    This term encourages the predicted centre to move
+    towards the ground-truth centre, even when the
+    boxes do not overlap.
+
+    \item \textbf{Aspect-ratio penalty.}
+    Let \(\hat{w},\hat{h}\) denote the predicted box's
+    width and height, and \(w^{\mathrm{gt}},h^{\mathrm{gt}}\)
+    those of the ground-truth box. Their aspect-ratio
+    difference is measured by:
+    \[
+        v =
+        \frac{4}{\pi^2}
+        \left(
+            \arctan\frac{w^{\mathrm{gt}}}{h^{\mathrm{gt}}}
+            -
+            \arctan\frac{\hat{w}}{\hat{h}}
+        \right)^2.
+    \]
+    Identical aspect ratios give \(v=0\). The contribution
+    of this penalty is controlled by:
+    \[
+        \alpha =
+        \frac{v}{(1-\operatorname{IoU})+v}.
+    \]
+    Thus, the term \(\alpha v\) penalises differences
+    in box proportions.
+\end{enumerate}
+
+\noindent A higher CIoU indicates better agreement between
+the predicted and ground-truth boxes. Unlike IoU,
+CIoU can be negative, since the two penalties may
+exceed the overlap score. Our bounding-box regression
+loss therefore uses \(1-\operatorname{CIoU}\), before
+the weighting and normalisation described subsequently. Figures~\ref{fig:iouimplementation} and \ref{fig:ciouimplementation} displays our implementation in Python for the
+IoU and CIoU respectively.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/iouimplementation.png}
+    \caption{Python implementation of IoU}
+    \label{fig:iouimplementation}
+\end{figure}
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/ciouimplementation.png}
+    \caption{Python implementation of CIoU}
+    \label{fig:ciouimplementation}
+\end{figure}
+
+\newpage
+
+\paragraph{Task-Aligned Label Assignment}
+\label{sec:taskalignedassignment}
+Our task-aligned assigner determines which candidate predictions
+are responsible for each ground-truth object during training.
+The assignments depend on the current classification and
+bounding-box predictions, and are therefore updated dynamically.
+
+\noindent The procedure consists of the following steps:
+\begin{enumerate}
+    \item \textbf{Candidate selection.}
+    For each ground-truth box, we consider anchor points
+    lying strictly inside its boundaries.
+
+    \item \textbf{Alignment metric.}
+    Candidates are ranked using the metric introduced
+    in Equation~(9) of TOOD~\cite{feng2021tood}:
+    \[
+        t_{gj}
+        =
+        s_{gj}^{\alpha_{\mathrm{T}}}
+        u_{gj}^{\beta_{\mathrm{T}}},
+        \qquad
+        \alpha_{\mathrm{T}}=0.5,\quad
+        \beta_{\mathrm{T}}=6.
+    \]
+    Here, \(g\) indexes a ground-truth object, \(j\) indexes
+    a candidate prediction, and \(s_{gj}\) is the predicted
+    sigmoid score for that object's class. Following
+    Ultralytics' implementation~\cite{ultralytics_taskaligned},
+    our overlap term is:
+    \[
+        u_{gj}
+        =
+        \max\left(
+            \operatorname{CIoU}
+            \left(
+                \widehat{{B}}_j,
+                {B}^{\mathrm{gt}}_g
+            \right),0
+        \right).
+    \]
+    The exponents above are the settings used in our
+    implementation, and the subscript \(\mathrm{T}\) is used for clarity, distinguishing
+    them from the coefficient used in CIoU.
+
+    \item \textbf{Selection and conflict resolution.}
+    We select the top \(k=10\) alignment scores per
+    ground-truth box and retain only valid candidates.
+    If an anchor is selected by multiple objects,
+    the conflict is resolved using the highest overlap
+    score \(u_{gj}\). Unassigned anchors are treated
+    as background.
+
+    \item \textbf{Soft targets.}
+    Let \(\mathcal{P}_g\) denote the positive anchors
+    assigned to object \(g\) after conflict resolution.
+    For each positive anchor, its classification target
+    for the assigned class is:
+    \[
+        \hat{t}_{gj}
+        =
+        \frac{
+            t_{gj}
+        }{
+            \max_{j'\in\mathcal{P}_g}t_{gj'}+\epsilon
+        }
+        \max_{j'\in\mathcal{P}_g}u_{gj'},
+        \qquad \epsilon=10^{-9}.
+    \]
+    All other class targets are zero. These soft targets
+    incorporate localisation quality into classification
+    supervision and also provide the weights for the
+    regression losses.
+\end{enumerate}
+
+\noindent Figure~\ref{fig:taskalignedassignment} displays the a snippet of the Python implementation.
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/taskalignedassignerforward.png}
+    \caption{Snippet of task-aligned label assignment implementation}
+    \label{fig:taskalignedassignment}
+\end{figure}
+
+\newpage
+
+\paragraph{Loss Functions}
+\label{sec:yolov8lossfunctions}
+
+Following label assignment, we compute three loss components, namely:
+classification loss, bounding-box regression loss and
+Distribution Focal Loss (DFL).
+
+\noindent Let \(j\) index the candidate predictions across
+the batch, and let \(y_{jc}\) denote the soft classification
+target for class \(c\), obtained from
+\nameref{sec:taskalignedassignment}. We define each
+candidate's regression weight and the common normalisation
+factor as:
+\[
+    w_j = \sum_{c=1}^{3}y_{jc},
+    \qquad
+    S = \max\left(1,\sum_j w_j\right).
+\]
+\noindent Background candidates have \(w_j=0\).
+The lower bound of 1 prevents division by zero.
+
+\begin{enumerate}
+    \item \textbf{Classification loss.}
+    Binary cross-entropy is computed over all candidates
+    and all three classes:
+    \[
+        \mathcal{L}_{\mathrm{cls}}
+        =
+        -\frac{1}{S}
+        \sum_j\sum_{c=1}^{3}
+        \left[
+            y_{jc}\ln p_{jc}
+            +(1-y_{jc})\ln(1-p_{jc})
+        \right],
+    \]
+    where \(p_{jc}=\sigma(q_{jc})\) is the predicted class
+    score. 
+    % In code, we use PyTorch's
+    % \texttt{nn.BCEWithLogitsLoss}~\cite{pytorch_bcewithlogits},
+    % which accepts raw logits and combines sigmoid with
+    % binary cross-entropy in a numerically stable operation.
+
+    \item \textbf{Bounding-box regression loss.}
+    For the set of positive candidates \(\mathcal{P}\),
+    we use the CIoU measure introduced in
+    \nameref{sec:bboxoverlap}:
+    \[
+        \mathcal{L}_{\mathrm{box}}
+        =
+        \frac{1}{S}
+        \sum_{j\in\mathcal{P}}
+        w_j
+        \left[
+            1-\operatorname{CIoU}
+            \left(
+                \widehat{{B}}_j,
+                {B}^{\mathrm{gt}}_j
+            \right)
+        \right].
+    \]
+    Here, \({B}^{\mathrm{gt}}_j\) is the
+    ground-truth box assigned to candidate \(j\).
+
+    \item \textbf{Distribution Focal Loss.}
+    DFL supervises the predicted distance distributions.
+    For a target edge distance \(d\) in feature-grid units,
+    let \(k_l=\lfloor d\rfloor\) and \(k_r=k_l+1\).
+    Following Equation~(6) of
+    Li et al.~\cite{li2020generalizedfocal}, we compute:
+    \[
+        \operatorname{DFL}(d,\mathbf{p})
+        =
+        -\left[
+            (k_r-d)\ln p_{k_l}
+            +(d-k_l)\ln p_{k_r}
+        \right].
+    \]
+    This encourages probability to be assigned to the two
+    neighbouring bins according to their proximity to \(d\).
+    Our implementation clamps target distances to
+    \([0,14.99]\), ensuring both bin indices remain valid.
+
+    Averaging over the four edges and weighting the
+    positive candidates gives:
+    \[
+        \mathcal{L}_{\mathrm{dfl}}
+        =
+        \frac{1}{S}
+        \sum_{j\in\mathcal{P}}
+        w_j
+        \left[
+            \frac{1}{4}
+            \sum_{E\in\{l,t,r,b\}}
+            \operatorname{DFL}
+            \left(d_{jE},\mathbf{p}_{jE}\right)
+        \right].
+    \]
+\end{enumerate}
+
+\noindent Finally, our implementation combines the three
+components using the following weights:
+\[
+    \boxed{
+        \mathcal{L}
+        =
+        7.5\,\mathcal{L}_{\mathrm{box}}
+        +
+        0.5\,\mathcal{L}_{\mathrm{cls}}
+        +
+        1.5\,\mathcal{L}_{\mathrm{dfl}}
+    }
+\]
+
+\noindent Figure~\ref{fig:yolov8lossimplementation} shows an excerpt from our \texttt{YOLOv8Loss.forward} method. Notably, the classification loss is computed using Pytorch's \texttt{BCEWithLogitsLoss}~\cite{pytorch_bcewithlogits}, while the \texttt{bbox\_loss} function computes the CIoU and DFL components. All three losses share a common normalisation factor and are returned with their respective weight applied.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/yolov8lossimplementation.png}
+    \caption{Python implementation snippet of loss computation}
+    \label{fig:yolov8lossimplementation}
+\end{figure}
+
+\newpage
+
+\subsubsection{Inference and Post-Processing}
+\label{sec:yolov8inference}
+During inference, the detection head produces
+\(8400\) candidate predictions per image as mentioned previously. Our post-processing
+pipeline converts these predictions into final detections
+through bounding-box decoding, confidence filtering and
+class-specific non-maximum suppression (NMS).
+
+\paragraph{Decoding and Confidence Filtering}
+Following the procedure described in
+\nameref{sec:bboxregression}, the bounding-box distribution
+logits are converted into edge distances, then into box
+coordinates using the anchor points and corresponding
+downsampling factors. The resulting coordinates are
+expressed in pixels of the \(640\times640\) input image
+and clipped to the interval \([0,640]\).
+
+\noindent For each candidate \(j\), we apply sigmoid to
+its class logits and select the highest-scoring class:
+\[
+    \hat{c}_j
+    =
+    \operatorname*{arg\,max}_{c\in\{1,2,3\}}
+    \sigma(q_{jc}),
+    \qquad
+    r_j
+    =
+    \max_{c\in\{1,2,3\}}\sigma(q_{jc}),
+\]
+\noindent where \(\hat{c}_j\) is the predicted class and
+\(r_j\) is its confidence score. Each candidate therefore
+receives one class label. Given a confidence threshold
+\(\tau_{\mathrm{conf}}\), we retain only candidates satisfying:
+\[
+    r_j > \tau_{\mathrm{conf}}.
+\]
+
+\noindent Our implementation uses a default confidence
+threshold of \(0.25\). For mAP evaluation, this is reduced
+to \(0.001\) to retain low-confidence predictions when
+constructing precision--recall curves. The operating and
+component-counting thresholds are selected separately
+using validation data and fixed before test evaluation.
+
+\paragraph{Class-Specific Non-Maximum Suppression}
+Multiple nearby anchor points may predict overlapping
+boxes for the same component. To reduce duplicate
+detections, our custom NMS implementation performs
+the following steps:
+\begin{enumerate}
+    \item Sort the remaining candidates by confidence
+    score in descending order.
+
+    \item Retain the highest-scoring candidate and
+    suppress remaining candidates of the same class
+    whose IoU with its box exceeds
+    \(\tau_{\mathrm{NMS}}=0.7\).
+
+    \item Repeat until no candidates remain or
+    \(300\) detections have been retained.
+\end{enumerate}
+
+\noindent Suppression is class-specific, so a predicted
+resistor box cannot suppress a predicted capacitor box.
+
+\paragraph{Final Outputs}
+For each image, our post-processing function returns
+a dictionary containing the retained bounding boxes,
+confidence scores and class labels:
+\[
+    \texttt{boxes}\in\mathbb{R}^{D\times4},
+    \qquad
+    \texttt{scores}\in\mathbb{R}^{D},
+    \qquad
+    \texttt{labels}\in\{1,2,3\}^{D},
+\]
+\noindent where \(D\leq300\) is the number of final
+detections. Labels 1, 2 and 3 correspond to LED,
+resistor and capacitor respectively.
+
+\noindent The boxes remain in the letterboxed input
+coordinates for evaluation against the corresponding
+ground-truth annotations. 
+
+\medskip
+
+\noindent The resulting Python implementation of NMS is displayed in Figure~\ref{fig:nmsimplementation}, which, as described, repeatedly retains the highest-scoring remaining box and suppresses boxes whose IoU with it exceeds the threshold.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/nms.png}
+    \caption{Python implementation of non-maximum suppression}
+    \label{fig:nmsimplementation}
+\end{figure}
+
+\newpage
+
+\section{Experiments and Results}
+\label{sec:experiments}
+\noindent This section presents the experimental evaluation of our custom Faster R-CNN and YOLOv8-style detectors
+for detecting LEDs, resistors and capacitors. Both detectors use the ImageNet-pretrained ResNet-50 backbone as described previously (Section~\ref{sec:resnet50}),
+providing a common feature-extraction basis for comparing their detection performance and computational efficiency. 
+We evaluate their performance on the 50 original test images and assess whether they meet the proposed target of 
+\(\mathrm{mAP@0.5} \geq 0.65\).
+
+\noindent The following subsections describe the experimental setup and hyperparameter optimisation procedure, 
+followed by an analysis of training behaviour, detection performance and inference efficiency. 
+We also compare our implementations with pretrained models and evaluate component counting to assess their suitability
+for identifying missing or excess laboratory components. Finally, we present visual examples of successful 
+detections and failure cases to illustrate the strengths and limitations of the models.
+
+\subsection{Experimental Setup}
+\label{sec:experimental-setup}
+
+\noindent Both detectors use the same dataset partitions, preprocessing procedures and training augmentation policy, providing a common basis for comparison. The following subsections describe these shared conditions, the training configuration and the evaluation procedure.
+
+\subsubsection{Dataset Split and Preprocessing}
+
+\noindent As mentioned in the proposal, our dataset contains 650 images, divided into 560 training images, 40 validation images and 50 test images. The training set combines publicly sourced images with original photographs collected by our group. The validation set contains 20 publicly sourced images and 20 original photographs, while the test set consists entirely of original photographs.
+
+\noindent Both detectors use the same partitions. The validation set is used for hyperparameter tuning, model selection and confidence-threshold selection, while the test set is reserved for the final evaluation. 
+
+\noindent Each image is resized and padded to \(640 \times 640\) pixels using letterboxing, preserving its aspect ratio. The bounding-box coordinates are transformed accordingly. RGB pixel values are scaled to \([0,1]\), with ImageNet normalisation applied within the shared ResNet-50 backbone.
+
+\subsubsection{Training Augmentation}
+
+\noindent Both detectors use augmentation only on the training set. The transformations introduce variation in lighting, orientation and component placement, helping the models learn from the limited dataset and accommodate differences between publicly sourced images and our original photographs.
+
+\noindent Both detectors apply augmentation only to the training set. Transformations are sampled each time an image is selected, allowing the models to encounter different versions of the training images across epochs. The original images remain unchanged, while validation and test images undergo only the standard preprocessing procedure.
+
+\noindent Our augmentation pipeline consists of appearance transformations, horizontal and vertical flipping, and affine transformations. Appearance transformations modify pixel values without changing the bounding boxes, while spatial transformations require the corresponding box coordinates to be updated.
+
+\noindent \textbf{Appearance Transformations.}
+Table~\ref{tab:appearance-augmentation} summarises the appearance transformations used during training. These introduce variation in colour, lighting, sharpness and image noise, reflecting differences that may occur between photographs captured under different conditions.
+
+\begin{table}[htbp]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\linewidth}{|l|X|}
+        \hline
+        \textbf{Transformation} & \textbf{Setting} \\
+        \hline
+        Brightness and contrast
+        & Adjustments of up to \(\pm 20\%\). \\
+        \hline
+        Hue and saturation
+        & Adjustments of up to \(\pm 10\%\) in HSV colour space. \\
+        \hline
+        Gaussian blur
+        & Applied with a probability of \(0.1\), using a
+          \(3 \times 3\) or \(5 \times 5\) kernel. \\
+        \hline
+        Gaussian noise
+        & Applied with a probability of \(0.1\), with
+          \(\sigma \in [3,10]\) on the \(0\)--\(255\)
+          pixel-intensity scale. \\
+        \hline
+    \end{tabularx}
+    \caption{Appearance transformations applied to training images.}
+    \label{tab:appearance-augmentation}
+\end{table}
+
+\newpage
+
+\noindent \textbf{Spatial Transformations.}
+Horizontal and vertical flips are applied independently, each with a probability of \(0.5\), with the bounding-box coordinates mirrored accordingly.
+
+\noindent We then combine rotation, scaling and translation into a single affine transformation. The rotation angle is sampled as:
+\[
+    \theta = k \cdot 90^\circ + \delta,
+    \qquad
+    k \in \{0,1,2,3\},
+    \qquad
+    \delta \in [-10^\circ,10^\circ].
+\]
+The scale factor is sampled from \([0.8,1.2]\), while horizontal and vertical translations are sampled independently within \(\pm 10\%\) of the image dimensions, corresponding to \(\pm 64\) pixels.
+
+\noindent We use OpenCV's \texttt{cv2.getRotationMatrix2D}~\cite{opencv_geometric_transforms} to construct a \(2 \times 3\) affine matrix from the image centre \((320,320)\), sampled rotation angle and scale factor. We then add the sampled horizontal and vertical translations to the matrix's final column. The resulting transformation is applied to the image using \texttt{cv2.warpAffine}, combining the three operations into a single resampling step.
+
+\noindent The same matrix is applied to all four corners of each bounding box. We then take the minimum and maximum transformed coordinates to obtain the enclosing axis-aligned box and clip it to the image boundaries. A box is removed if its clipped area is less than \(40\%\) of its area before clipping, or if its clipped width or height is less than 2 pixels. Regions exposed by the transformation are filled with the same grey value used for letterboxing, \((R,G,B)=(114,114,114)\).
+
+\noindent \textbf{Mosaic Augmentation.}
+With a probability of \(0.3\), a training image is combined with three other randomly selected training images. The four letterboxed images are arranged in a \(2 \times 2\) grid on a \(1280 \times 1280\) canvas, from which a \(640 \times 640\) window is cropped. The crop's top-left coordinates are sampled within:
+\[
+    c_x,c_y \in [160,480],
+\]
+ensuring that the window contains regions from all four images. The source images are not resized during mosaic construction, preserving the component sizes established during letterboxing.
+
+\noindent Bounding-box coordinates are shifted according to each image's position on the canvas and the crop offset, then clipped to the crop boundaries. The same filtering criteria described previously are applied (boxes are removed if less than \(40\%\) of their area remains, or if their width or height is less than 2 pixels). The resulting mosaic image then undergoes the appearance and spatial transformations described above.
+
+\noindent Mosaic augmentation introduces different combinations of components and backgrounds within a single training image. However, cropping may leave visible component fragments whose annotations have been removed by the filtering procedure. We therefore apply mosaic conservatively and disable it during the final 10 epochs of each training run, allowing the model to finish training on individual images with the remaining augmentations.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/augmentation-1.png}
+    \caption{Examples of training augmentation} 
+    \label{fig:augmentation1}
+\end{figure}
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/augmentation-2.png}
+    \caption{Examples of mosaic augmentation}
+    \label{fig:augmentation2}
+\end{figure}
+
+\noindent Figures~\ref{fig:augmentation1} and \ref{fig:augmentation2} displays display examples of the training augmentations described above. In Figure~\ref{fig:augmentation1}, the top-left panel shows the original letterboxed image, while the remaining panels show randomly augmented versions of the same image. Figure~\ref{fig:augmentation2} shows mosaic-only samples in the top row and independently sampled mosaics with additional appearance and spatial transformations in the bottom row. Bounding boxes are updated and filtered accordingly, which may reduce the number of retained annotations after augmentation.
+
+\newpage
+
+\subsubsection{Computing Environment}
+
+\noindent Both detectors are trained using PyTorch with CUDA on an NVIDIA A100 GPU with 40\,GB of memory. We use the A100 to accelerate training and accommodate the memory requirements of the models, particularly when performing multiple training runs during hyperparameter optimisation.
+
+\noindent Inference-speed benchmarking will be performed separately in Google Colab using an NVIDIA T4 GPU. This provides an accessible environment for assessing how quickly the trained models process individual photographs. Both detectors will be benchmarked on the same T4 GPU using a consistent measurement procedure, allowing their inference speeds to be compared under the same hardware conditions. The selected trained checkpoints will be loaded directly for inference, without retraining.
+
+\noindent For the YOLO experiments, the random seed is set to 42 for Python, NumPy and PyTorch, and reset at the beginning of each optimisation trial. This provides a consistent starting point across trials, although nondeterministic GPU operations mean that repeated runs are not guaranteed to produce identical results.
+
+\subsubsection{Training Configuration}
+
+\noindent Both detectors are tuned separately using Bayesian optimisation, with a training budget of 30 epochs per trial. Within each detector's search, the optimiser, batch size, dataset partitions and augmentation policy remain fixed, while the learning rate and weight decay are varied. The search procedure and selection of these hyperparameters are described in the following subsection.
+
+\noindent For our YOLOv8-style detector, we use AdamW with a batch size of 32. Weight decay is applied to the trainable convolution weights, while batch-normalisation parameters and biases are excluded. The learning rate increases linearly during a warm-up period of three epochs, subject to a minimum of 100 optimisation steps. It then follows a cosine schedule, decreasing to \(1\%\) of its peak value.
+
+\noindent Gradients are clipped to a maximum \(L_2\) norm of 10. Automatic mixed precision is used during training, with gradient scaling applied before backpropagation and the loss computed in single precision. Mosaic augmentation is applied with a probability of \(0.3\) and disabled during the final 10 epochs of each training run.
+
+\noindent An exponential moving average (EMA) of the YOLO model weights is maintained throughout training and used for validation. Within each trial, the EMA checkpoint achieving the highest validation mAP@0.5 is retained. For both detectors, the final configuration and checkpoint are selected using validation mAP@0.5, without using the test set.
+
+\subsubsection{Evaluation Protocol}
+
+\noindent Both detectors are evaluated on the same 50 original test images using the same annotations and AP calculation procedure. The primary metric is mAP@0.5, with a proposed success criterion of at least \(0.65\). We also report per-class AP and mAP averaged over IoU thresholds from \(0.5\) to \(0.95\), in increments of \(0.05\), to assess performance across component categories and at stricter localisation thresholds.
+
+\noindent Precision, recall and F1-score are reported to assess false detections and missed components. A confusion matrix, including a background category, is used to examine misclassifications, missed detections and false positives. Confidence thresholds are selected using the validation set and fixed before test evaluation.
+
+\noindent Component counting is evaluated separately using the mean absolute count error for each class and exact inventory accuracy. The latter measures the proportion of test images for which the predicted counts of all three component classes are correct. These metrics assess whether the detections support the intended application of identifying missing or excess laboratory components.
+
+\subsubsection{Inference Speed and Model Size}
+
+\noindent For inference benchmarking, the selected checkpoints will be loaded onto the same NVIDIA T4 GPU. Both detectors will use a batch size of 1, \(640 \times 640\) inputs and single-precision computation (FP32), with evaluation mode enabled and gradient computation disabled.
+
+\noindent After 10 untimed warm-up passes, inference latency will be measured individually across the 50 test images. The timed interval will include the model forward pass and post-processing, including non-maximum suppression. Image loading, letterboxing, transfer of the input to the GPU, visualisation and metric computation will be excluded. CUDA synchronisation will be performed immediately before starting and stopping each timer to ensure that the GPU has completed the measured operations.
+
+\noindent We will report the mean and standard deviation of inference latency in milliseconds per image. The corresponding processing rate, expressed in frames per second (FPS), will be calculated as:
+\[
+    \mathrm{FPS}
+    =
+    \frac{1000}{\text{mean inference latency in milliseconds}}.
+\]
+The total parameter count of each detector will also be reported to compare model size alongside detection performance and inference speed.
+
+\newpage
+
+\subsection{Hyperparameter Optimisation}
+\label{sec:hyperparameter-optimisation}
+
+\noindent Following the Gaussian-process Bayesian optimisation framework
+described by Snoek et al.~\cite{snoek2012practical}, we tune the learning
+rate and weight decay separately for our \nameref{sec:fasterrcnn} and \nameref{sec:yolov8}-style
+detectors. This approach uses the results of previous trials to guide
+the selection of subsequent configurations, which is useful since
+evaluating each configuration requires training the corresponding detector.
+
+\noindent Both detectors follow the same search procedure and trial
+budget. However, each maintains its own trial history and surrogate
+model, allowing the selected hyperparameters to reflect the training
+behaviour of the respective architecture.
+
+\subsubsection{Search Space and Objective}
+Let $\eta$ denote the learning rate and $\lambda$ denote the weight decay.
+Following our proposal, both hyperparameters are searched within:
+\[
+    \eta,\lambda \in [10^{-5},10^{-3}].
+\]
+For each detector $D\in\{\text{Faster R-CNN},\text{YOLO}\}$, a
+configuration is trained for 30 epochs and evaluated using:
+\[
+    f_D(\eta,\lambda)
+    =
+    \max_{e\in\{1,\ldots,30\}}
+    \operatorname{mAP@0.5}_{D,\mathrm{val}}\left(e\;\middle|\;\eta,\lambda\right).
+\]
+Thus, each trial is scored by its highest validation mAP@0.5,
+consistent with our checkpoint-selection procedure. Within each
+detector's search, the optimiser, batch size, dataset partitions
+and augmentation policy remain fixed.
+
+\noindent For simplicity, both hyperparameters are searched on a logarithmic scale
+and mapped to the unit interval \(\left[0, 1\right]\). Let \(x_{\eta}\) and \(x_{\lambda}\) be the transformed versions of the learning rate 
+\(\eta\) and weight decay \(\lambda\) respectively, then we have:
+\[
+    x_{\eta}
+    =
+    \frac{\log_{10}\eta+5}{2},
+    \qquad
+    x_{\lambda}
+    =
+    \frac{\log_{10}\lambda+5}{2},
+    \qquad
+    \mathbf{x}
+    =
+    \begin{bmatrix}
+        x_{\eta}\\
+        x_{\lambda}
+    \end{bmatrix}
+    \in[0,1]^2.
+\]
+\noindent Where we have that \(\mathbf{x}\in\left[0,1\right]^{2}\) from the search space range of \(\eta\) and \(\lambda\).
+This gives equal spacing to equal multiplicative changes, allowing
+the search to cover both small and large values within the chosen range. 
+
+\subsubsection{Gaussian-Process Surrogate}
+For each detector, a Gaussian process estimates the relationship
+between the hyperparameters and the observed validation scores.
+At an untested configuration $\mathbf{x}$, it provides a predicted
+mean $\mu_D(\mathbf{x})$ and standard deviation $\sigma_D(\mathbf{x})$,
+representing the predicted score and its uncertainty.
+
+\noindent Following Snoek et al.~\cite{snoek2012practical},
+we use the Mat\'ern-$5/2$ kernel. For two transformed configurations:
+\[
+    \mathbf{x}
+    =
+    \begin{bmatrix}
+        x_{\eta}\\
+        x_{\lambda}
+    \end{bmatrix},
+    \qquad
+    \mathbf{x}'
+    =
+    \begin{bmatrix}
+        x'_{\eta}\\
+        x'_{\lambda}
+    \end{bmatrix},
+\]
+we define their distance after scaling each dimension by its
+corresponding length scale:
+\[
+    r_D
+    =
+    \sqrt{
+        \frac{(x_{\eta}-x'_{\eta})^2}{\theta_{D,\eta}^{2}}
+        +
+        \frac{(x_{\lambda}-x'_{\lambda})^2}{\theta_{D,\lambda}^{2}}
+    }.
+\]
+Here, $\theta_{D,\eta}$ and $\theta_{D,\lambda}$ are the length scales
+for the transformed learning rate and weight decay respectively.
+We follow the paper's use of $\theta$ for the kernel parameters,
+with the additional subscript $D$ distinguishing the two detectors.
+A larger length scale reduces the contribution of differences along
+that dimension, allowing configurations further apart to remain
+strongly related.
+
+\noindent The Mat\'ern-$5/2$ kernel with unit covariance magnitude
+is then defined as:
+\[
+    \operatorname{Mat\acute{e}rn}_{5/2}
+    \left(
+        \mathbf{x},\mathbf{x}'
+        \;\middle|\;
+        \theta_{D,\eta},\theta_{D,\lambda}
+    \right)
+    =
+    \left(
+        1+\sqrt{5}\,r_D+\frac{5}{3}r_D^2
+    \right)
+    \exp\left(-\sqrt{5}\,r_D\right).
+\]
+As the distance $r_D$ increases, the kernel value decreases.
+Consequently, nearby configurations are modelled as having
+more strongly related validation scores.
+
+\noindent Our complete covariance kernel includes a learnable
+magnitude $\theta_{D,0}$ and an additional noise term:
+\[
+    k_D(\mathbf{x},\mathbf{x}')
+    =
+    \theta_{D,0}
+    \left(
+        1+\sqrt{5}\,r_D+\frac{5}{3}r_D^2
+    \right)
+    \exp\left(-\sqrt{5}\,r_D\right)
+    +
+    \sigma_{n,D}^{2}\delta_{\mathbf{x}\mathbf{x}'}.
+\]
+The noise term adds $\sigma_{n,D}^{2}$ to the diagonal of the
+covariance matrix, allowing the observed validation scores
+to vary around the relationship modelled by the surrogate.
+The covariance magnitude, length scales and noise variance
+are fitted separately for each detector using its completed
+trial results.
+
+\subsubsection{Expected Improvement}
+To select subsequent configurations, we use the Expected Improvement
+(EI) acquisition function described in Section~2.2, Equation~(2),
+of Snoek et al.~\cite{snoek2012practical}.
+
+\noindent Let $f_D^{*}$ denote the highest validation score observed
+so far for detector $D$. We first define the standardised predicted
+improvement as:
+\[
+    z_D
+    =
+    \frac{\mu_D(\mathbf{x})-f_D^{*}-\xi}
+         {\sigma_D(\mathbf{x})},
+    \qquad
+    \xi=0.01.
+\]
+Here, $\mu_D(\mathbf{x})$ and $\sigma_D(\mathbf{x})$ are the predicted
+mean and standard deviation provided by the Gaussian-process surrogate.
+The parameter $\xi$ introduces an improvement margin, so the numerator
+measures the predicted gain beyond $f_D^{*}+\xi$.
+
+\noindent The paper considers minimisation and therefore expresses
+improvement using $f^{*}-\mu(\mathbf{x})$, since a lower objective
+value is preferred. In our case, we seek to maximise validation
+mAP@0.5, so we reverse the subtraction to
+$\mu_D(\mathbf{x})-f_D^{*}$ before applying the improvement margin.
+
+\noindent Using $z_D$, our Expected Improvement function is:
+\[
+    \operatorname{EI}_D(\mathbf{x})
+    =
+    \left(\mu_D(\mathbf{x})-f_D^{*}-\xi\right)\Phi(z_D)
+    +
+    \sigma_D(\mathbf{x})\phi(z_D),
+\]
+where $\Phi$ and $\phi$ denote the standard normal cumulative
+distribution and probability density functions respectively.
+EI considers both the predicted score and its uncertainty,
+balancing configurations expected to perform well with those
+whose performance remains uncertain.
+
+\noindent For each detector, we evaluate EI over 10,000 randomly
+sampled candidate configurations and select the candidate with
+the highest value for the next training trial.
+
+\subsubsection{Search Budget and Model Selection}
+Each detector is allocated 12 trials, comprising four initial
+configurations sampled uniformly in the transformed search space,
+followed by eight configurations selected using GP-EI.
+Before each subsequent trial, the corresponding surrogate is
+refitted using that detector's completed trials. EI is then evaluated
+over 10,000 randomly sampled candidate configurations, and the
+candidate with the highest value is selected for training.
+
+\noindent For each detector, we retain the configuration and checkpoint
+achieving the highest validation mAP@0.5 across its trials.
+Consequently, Faster R-CNN and YOLO may use different learning rates,
+weight decay values and checkpoint epochs despite following the same
+search procedure. The test set remains excluded from hyperparameter
+tuning and model selection.
+
+\newpage
+
+\subsection{Training Behaviour}
+\label{sec:trainingbehaviour}
+
+\subsection{Detection Performance and Efficiency}
+\label{sec:detectionresults}
+
+\subsection{Pretrained Model Comparisons}
+\label{sec:pretrainedcomparisons}
+
+\subsection{Component Counting and Inventory Checking}
+\label{sec:countingresults}
+
+\subsection{Qualitative Results}
+\label{sec:qualitativeresults}
+
+\newpage
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
