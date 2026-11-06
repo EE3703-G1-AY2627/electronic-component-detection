@@ -711,15 +711,12 @@ Further, the adapted feature maps, \(R_{3}\), \(R_{4}\) and \(R_{5}\) as mention
 
 \newpage
 
-\noindent Figure~\ref{fig:feature-map-visualisation} shows
-visualisations of the backbone outputs \(C_3,C_4,C_5\) and
-the corresponding neck outputs \(P_3,P_4,P_5\) for an example
-image. For a \(640\times640\) input, the three spatial
-resolutions are \(80\times80\), \(40\times40\) and
-\(20\times20\), respectively. The neck preserves these
-output resolutions while combining features through the
-top-down and bottom-up paths, producing feature maps with
-128, 256 and 512 channels for the detection head.
+\paragraph{Feature-Map Visualisation}
+Figure~\ref{fig:feature-map-visualisation} illustrates the
+backbone outputs \(C_3,C_4,C_5\) and the final neck outputs
+\(P_3,P_4,P_5\) for an example image. Here, \(P_3\) is
+obtained from the top-down path, while \(P_4\) and \(P_5\)
+are obtained from the bottom-up path.
 
 \begin{figure}[h!]
     \centering
@@ -727,6 +724,20 @@ top-down and bottom-up paths, producing feature maps with
     \caption{Feature map visualisation}
     \label{fig:feature-map-visualisation}
 \end{figure}
+
+\noindent To visualise each feature map, we average its
+activations across the channel dimension and normalise
+the resulting values to \([0,1]\). Brighter colours
+therefore indicate higher mean activations within that
+panel. Since each heatmap is normalised independently,
+the colours do not indicate comparable activation
+magnitudes across different panels.
+
+\noindent We observe that the \(80\times80\) maps provide
+a finer spatial representation, while the \(20\times20\)
+maps appear coarser. The neck combines information across
+these scales and supplies the resulting \(P_3,P_4,P_5\)
+feature maps to the detection head described in the following subsection.
 
 \newpage
 
