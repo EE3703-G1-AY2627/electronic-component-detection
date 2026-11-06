@@ -62,8 +62,8 @@
     "mAP50": 0.8571993944832327,
     "mAP50_95": 0.47005620955191285
   },
-  "inference_ms_mean": 11.861454020254314,
-  "inference_ms_std": 0.023911971294123514,
+  "inference_ms_mean": 10.605924108531326,
+  "inference_ms_std": 0.5782125259347266,
   "parameters_total": 30889993,
   "parameters_trainable": 30667593,
   "counting": {

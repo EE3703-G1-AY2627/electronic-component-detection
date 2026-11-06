@@ -7,6 +7,7 @@
 \usepackage{graphicx}
 \usepackage{float}
 \usepackage{tikz}
+\usepackage{tabularx}
 \usetikzlibrary{positioning, decorations.pathreplacing}
 \usepackage{setspace}
 \usepackage[margin=0.5in]{geometry}
@@ -1588,9 +1589,9 @@ detections and failure cases to illustrate the strengths and limitations of the 
 
 \subsubsection{Dataset Split and Preprocessing}
 
-\noindent Our dataset contains 650 images, divided into 560 training images, 40 validation images and 50 test images. The training set combines publicly sourced images with original photographs collected by our group. The validation set contains 20 publicly sourced images and 20 original photographs, while the test set consists entirely of original photographs.
+\noindent As mentioned in the proposal, our dataset contains 650 images, divided into 560 training images, 40 validation images and 50 test images. The training set combines publicly sourced images with original photographs collected by our group. The validation set contains 20 publicly sourced images and 20 original photographs, while the test set consists entirely of original photographs.
 
-\noindent Both detectors use the same partitions. The validation set is used for hyperparameter tuning, model selection and confidence-threshold selection, while the test set is reserved for the final evaluation. The dataset is partitioned before augmentation, with photographs of the same build and closely related images kept within the same partition to prevent data leakage.
+\noindent Both detectors use the same partitions. The validation set is used for hyperparameter tuning, model selection and confidence-threshold selection, while the test set is reserved for the final evaluation. 
 
 \noindent Each image is resized and padded to \(640 \times 640\) pixels using letterboxing, preserving its aspect ratio. The bounding-box coordinates are transformed accordingly. RGB pixel values are scaled to \([0,1]\), with ImageNet normalisation applied within the shared ResNet-50 backbone.
 
@@ -1598,17 +1599,94 @@ detections and failure cases to illustrate the strengths and limitations of the 
 
 \noindent Both detectors use augmentation only on the training set. The transformations introduce variation in lighting, orientation and component placement, helping the models learn from the limited dataset and accommodate differences between publicly sourced images and our original photographs.
 
-\noindent Appearance transformations include brightness and contrast adjustments of up to \(\pm 20\%\), hue and saturation adjustments of up to \(\pm 10\%\), and Gaussian blur and noise, each applied with a probability of \(0.1\). Spatial transformations include horizontal and vertical flipping, rotations in \(90^\circ\) steps with an additional rotation of up to \(\pm 10^\circ\), scaling between \(0.8\) and \(1.2\), and translations of up to \(10\%\) of the image dimensions.
+\noindent Both detectors apply augmentation only to the training set. Transformations are sampled each time an image is selected, allowing the models to encounter different versions of the training images across epochs. The original images remain unchanged, while validation and test images undergo only the standard preprocessing procedure.
 
-\noindent Spatial transformations are applied to both the images and their bounding boxes to preserve their alignment. Boxes are clipped to the image boundaries and removed if insufficient visibility remains. Mosaic augmentation combines regions from four training images to introduce additional variation in backgrounds and component arrangements. Weighted sampling also increases the frequency of images containing underrepresented component classes.
+\noindent Our augmentation pipeline consists of appearance transformations, horizontal and vertical flipping, and affine transformations. Appearance transformations modify pixel values without changing the bounding boxes, while spatial transformations require the corresponding box coordinates to be updated.
 
-\noindent Augmentations are sampled again each time a training image is selected. Validation and test images undergo only the standard preprocessing procedure, allowing performance to be assessed on unaugmented images.
+\noindent \textbf{Appearance Transformations.}
+Table~\ref{tab:appearance-augmentation} summarises the appearance transformations used during training. These introduce variation in colour, lighting, sharpness and image noise, reflecting differences that may occur between photographs captured under different conditions.
 
-\subsubsection{Computing Environment and Model Initialisation}
+\begin{table}[htbp]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \begin{tabularx}{\linewidth}{|l|X|}
+        \hline
+        \textbf{Transformation} & \textbf{Setting} \\
+        \hline
+        Brightness and contrast
+        & Adjustments of up to \(\pm 20\%\). \\
+        \hline
+        Hue and saturation
+        & Adjustments of up to \(\pm 10\%\) in HSV colour space. \\
+        \hline
+        Gaussian blur
+        & Applied with a probability of \(0.1\), using a
+          \(3 \times 3\) or \(5 \times 5\) kernel. \\
+        \hline
+        Gaussian noise
+        & Applied with a probability of \(0.1\), with
+          \(\sigma \in [3,10]\) on the \(0\)--\(255\)
+          pixel-intensity scale. \\
+        \hline
+    \end{tabularx}
+    \caption{Appearance transformations applied to training images.}
+    \label{tab:appearance-augmentation}
+\end{table}
 
-\noindent Both detectors are trained using PyTorch with CUDA on an NVIDIA A100 GPU with 40\,GB of memory. Inference-speed benchmarking will be performed separately on the same NVIDIA T4 GPU for both detectors, using their selected trained checkpoints.
+\newpage
 
-\noindent As described previously, both custom detectors use an ImageNet-pretrained ResNet-50 backbone. The initial convolutional stem and first residual stage are frozen, while the remaining residual stages are fine-tuned. The backbone's batch-normalisation statistics and affine parameters remain fixed. The detector-specific layers are initialised randomly and trained on our component dataset.
+\noindent \textbf{Spatial Transformations.}
+Horizontal and vertical flips are applied independently, each with a probability of \(0.5\), with the bounding-box coordinates mirrored accordingly.
+
+\noindent We then combine rotation, scaling and translation into a single affine transformation. The rotation angle is sampled as:
+\[
+    \theta = k \cdot 90^\circ + \delta,
+    \qquad
+    k \in \{0,1,2,3\},
+    \qquad
+    \delta \in [-10^\circ,10^\circ].
+\]
+The scale factor is sampled from \([0.8,1.2]\), while horizontal and vertical translations are sampled independently within \(\pm 10\%\) of the image dimensions, corresponding to \(\pm 64\) pixels.
+
+\noindent We use OpenCV's \texttt{cv2.getRotationMatrix2D}~\cite{opencv_geometric_transforms} to construct a \(2 \times 3\) affine matrix from the image centre \((320,320)\), sampled rotation angle and scale factor. We then add the sampled horizontal and vertical translations to the matrix's final column. The resulting transformation is applied to the image using \texttt{cv2.warpAffine}, combining the three operations into a single resampling step.
+
+\noindent The same matrix is applied to all four corners of each bounding box. We then take the minimum and maximum transformed coordinates to obtain the enclosing axis-aligned box and clip it to the image boundaries. A box is removed if its clipped area is less than \(40\%\) of its area before clipping, or if its clipped width or height is less than 2 pixels. Regions exposed by the transformation are filled with the same grey value used for letterboxing, \((R,G,B)=(114,114,114)\).
+
+\noindent \textbf{Mosaic Augmentation.}
+With a probability of \(0.3\), a training image is combined with three other randomly selected training images. The four letterboxed images are arranged in a \(2 \times 2\) grid on a \(1280 \times 1280\) canvas, from which a \(640 \times 640\) window is cropped. The crop's top-left coordinates are sampled within:
+\[
+    c_x,c_y \in [160,480],
+\]
+ensuring that the window contains regions from all four images. The source images are not resized during mosaic construction, preserving the component sizes established during letterboxing.
+
+\noindent Bounding-box coordinates are shifted according to each image's position on the canvas and the crop offset, then clipped to the crop boundaries. The same filtering criteria described previously are applied (boxes are removed if less than \(40\%\) of their area remains, or if their width or height is less than 2 pixels). The resulting mosaic image then undergoes the appearance and spatial transformations described above.
+
+\noindent Mosaic augmentation introduces different combinations of components and backgrounds within a single training image. However, cropping may leave visible component fragments whose annotations have been removed by the filtering procedure. We therefore apply mosaic conservatively and disable it during the final 10 epochs of each training run, allowing the model to finish training on individual images with the remaining augmentations.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/augmentation-1.png}
+    \caption{Examples of training augmentation} 
+    \label{fig:augmentation1}
+\end{figure}
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/augmentation-2.png}
+    \caption{Examples of mosaic augmentation}
+    \label{fig:augmentation2}
+\end{figure}
+
+\noindent Figures~\ref{fig:augmentation1} and \ref{fig:augmentation2} displays display examples of the training augmentations described above. In Figure~\ref{fig:augmentation1}, the top-left panel shows the original letterboxed image, while the remaining panels show randomly augmented versions of the same image. Figure~\ref{fig:augmentation2} shows mosaic-only samples in the top row and independently sampled mosaics with additional appearance and spatial transformations in the bottom row. Bounding boxes are updated and filtered accordingly, which may reduce the number of retained annotations after augmentation.
+
+\newpage
+
+\subsubsection{Computing Environment}
+
+\noindent Both detectors are trained using PyTorch with CUDA on an NVIDIA A100 GPU with 40\,GB of memory. We use the A100 to accelerate training and accommodate the memory requirements of the models, particularly when performing multiple training runs during hyperparameter optimisation.
+
+\noindent Inference-speed benchmarking will be performed separately in Google Colab using an NVIDIA T4 GPU. This provides an accessible environment for assessing how quickly the trained models process individual photographs. Both detectors will be benchmarked on the same T4 GPU using a consistent measurement procedure, allowing their inference speeds to be compared under the same hardware conditions. The selected trained checkpoints will be loaded directly for inference, without retraining.
 
 \noindent For the YOLO experiments, the random seed is set to 42 for Python, NumPy and PyTorch, and reset at the beginning of each optimisation trial. This provides a consistent starting point across trials, although nondeterministic GPU operations mean that repeated runs are not guaranteed to produce identical results.
 
@@ -1644,8 +1722,210 @@ detections and failure cases to illustrate the strengths and limitations of the 
 \]
 The total parameter count of each detector will also be reported to compare model size alongside detection performance and inference speed.
 
+\newpage
+
 \subsection{Hyperparameter Optimisation}
-\label{sec:hyperparameteroptimisation}
+\label{sec:hyperparameter-optimisation}
+
+\noindent Following the Gaussian-process Bayesian optimisation framework
+described by Snoek et al.~\cite{snoek2012practical}, we tune the learning
+rate and weight decay separately for our \nameref{sec:fasterrcnn} and \nameref{sec:yolov8}-style
+detectors. This approach uses the results of previous trials to guide
+the selection of subsequent configurations, which is useful since
+evaluating each configuration requires training the corresponding detector.
+
+\noindent Both detectors follow the same search procedure and trial
+budget. However, each maintains its own trial history and surrogate
+model, allowing the selected hyperparameters to reflect the training
+behaviour of the respective architecture.
+
+\subsubsection{Search Space and Objective}
+Let $\eta$ denote the learning rate and $\lambda$ denote the weight decay.
+Following our proposal, both hyperparameters are searched within:
+\[
+    \eta,\lambda \in [10^{-5},10^{-3}].
+\]
+For each detector $D\in\{\text{Faster R-CNN},\text{YOLO}\}$, a
+configuration is trained for 30 epochs and evaluated using:
+\[
+    f_D(\eta,\lambda)
+    =
+    \max_{e\in\{1,\ldots,30\}}
+    \operatorname{mAP@0.5}_{D,\mathrm{val}}\left(e\;\middle|\;\eta,\lambda\right).
+\]
+Thus, each trial is scored by its highest validation mAP@0.5,
+consistent with our checkpoint-selection procedure. Within each
+detector's search, the optimiser, batch size, dataset partitions
+and augmentation policy remain fixed.
+
+\noindent For simplicity, both hyperparameters are searched on a logarithmic scale
+and mapped to the unit interval \(\left[0, 1\right]\). Let \(x_{\eta}\) and \(x_{\lambda}\) be the transformed versions of the learning rate 
+\(\eta\) and weight decay \(\lambda\) respectively, then we have:
+\[
+    x_{\eta}
+    =
+    \frac{\log_{10}\eta+5}{2},
+    \qquad
+    x_{\lambda}
+    =
+    \frac{\log_{10}\lambda+5}{2},
+    \qquad
+    \mathbf{x}
+    =
+    \begin{bmatrix}
+        x_{\eta}\\
+        x_{\lambda}
+    \end{bmatrix}
+    \in[0,1]^2.
+\]
+\noindent Where we have that \(\mathbf{x}\in\left[0,1\right]^{2}\) from the search space range of \(\eta\) and \(\lambda\).
+This gives equal spacing to equal multiplicative changes, allowing
+the search to cover both small and large values within the chosen range. 
+
+\subsubsection{Gaussian-Process Surrogate}
+For each detector, a Gaussian process estimates the relationship
+between the hyperparameters and the observed validation scores.
+At an untested configuration $\mathbf{x}$, it provides a predicted
+mean $\mu_D(\mathbf{x})$ and standard deviation $\sigma_D(\mathbf{x})$,
+representing the predicted score and its uncertainty.
+
+\noindent Following Snoek et al.~\cite{snoek2012practical},
+we use the Mat\'ern-$5/2$ kernel. For two transformed configurations:
+\[
+    \mathbf{x}
+    =
+    \begin{bmatrix}
+        x_{\eta}\\
+        x_{\lambda}
+    \end{bmatrix},
+    \qquad
+    \mathbf{x}'
+    =
+    \begin{bmatrix}
+        x'_{\eta}\\
+        x'_{\lambda}
+    \end{bmatrix},
+\]
+we define their distance after scaling each dimension by its
+corresponding length scale:
+\[
+    r_D
+    =
+    \sqrt{
+        \frac{(x_{\eta}-x'_{\eta})^2}{\theta_{D,\eta}^{2}}
+        +
+        \frac{(x_{\lambda}-x'_{\lambda})^2}{\theta_{D,\lambda}^{2}}
+    }.
+\]
+Here, $\theta_{D,\eta}$ and $\theta_{D,\lambda}$ are the length scales
+for the transformed learning rate and weight decay respectively.
+We follow the paper's use of $\theta$ for the kernel parameters,
+with the additional subscript $D$ distinguishing the two detectors.
+A larger length scale reduces the contribution of differences along
+that dimension, allowing configurations further apart to remain
+strongly related.
+
+\noindent The Mat\'ern-$5/2$ kernel with unit covariance magnitude
+is then defined as:
+\[
+    \operatorname{Mat\acute{e}rn}_{5/2}
+    \left(
+        \mathbf{x},\mathbf{x}'
+        \;\middle|\;
+        \theta_{D,\eta},\theta_{D,\lambda}
+    \right)
+    =
+    \left(
+        1+\sqrt{5}\,r_D+\frac{5}{3}r_D^2
+    \right)
+    \exp\left(-\sqrt{5}\,r_D\right).
+\]
+As the distance $r_D$ increases, the kernel value decreases.
+Consequently, nearby configurations are modelled as having
+more strongly related validation scores.
+
+\noindent Our complete covariance kernel includes a learnable
+magnitude $\theta_{D,0}$ and an additional noise term:
+\[
+    k_D(\mathbf{x},\mathbf{x}')
+    =
+    \theta_{D,0}
+    \left(
+        1+\sqrt{5}\,r_D+\frac{5}{3}r_D^2
+    \right)
+    \exp\left(-\sqrt{5}\,r_D\right)
+    +
+    \sigma_{n,D}^{2}\delta_{\mathbf{x}\mathbf{x}'}.
+\]
+The noise term adds $\sigma_{n,D}^{2}$ to the diagonal of the
+covariance matrix, allowing the observed validation scores
+to vary around the relationship modelled by the surrogate.
+The covariance magnitude, length scales and noise variance
+are fitted separately for each detector using its completed
+trial results.
+
+\subsubsection{Expected Improvement}
+To select subsequent configurations, we use the Expected Improvement
+(EI) acquisition function described in Section~2.2, Equation~(2),
+of Snoek et al.~\cite{snoek2012practical}.
+
+\noindent Let $f_D^{*}$ denote the highest validation score observed
+so far for detector $D$. We first define the standardised predicted
+improvement as:
+\[
+    z_D
+    =
+    \frac{\mu_D(\mathbf{x})-f_D^{*}-\xi}
+         {\sigma_D(\mathbf{x})},
+    \qquad
+    \xi=0.01.
+\]
+Here, $\mu_D(\mathbf{x})$ and $\sigma_D(\mathbf{x})$ are the predicted
+mean and standard deviation provided by the Gaussian-process surrogate.
+The parameter $\xi$ introduces an improvement margin, so the numerator
+measures the predicted gain beyond $f_D^{*}+\xi$.
+
+\noindent The paper considers minimisation and therefore expresses
+improvement using $f^{*}-\mu(\mathbf{x})$, since a lower objective
+value is preferred. In our case, we seek to maximise validation
+mAP@0.5, so we reverse the subtraction to
+$\mu_D(\mathbf{x})-f_D^{*}$ before applying the improvement margin.
+
+\noindent Using $z_D$, our Expected Improvement function is:
+\[
+    \operatorname{EI}_D(\mathbf{x})
+    =
+    \left(\mu_D(\mathbf{x})-f_D^{*}-\xi\right)\Phi(z_D)
+    +
+    \sigma_D(\mathbf{x})\phi(z_D),
+\]
+where $\Phi$ and $\phi$ denote the standard normal cumulative
+distribution and probability density functions respectively.
+EI considers both the predicted score and its uncertainty,
+balancing configurations expected to perform well with those
+whose performance remains uncertain.
+
+\noindent For each detector, we evaluate EI over 10,000 randomly
+sampled candidate configurations and select the candidate with
+the highest value for the next training trial.
+
+\subsubsection{Search Budget and Model Selection}
+Each detector is allocated 12 trials, comprising four initial
+configurations sampled uniformly in the transformed search space,
+followed by eight configurations selected using GP-EI.
+Before each subsequent trial, the corresponding surrogate is
+refitted using that detector's completed trials. EI is then evaluated
+over 10,000 randomly sampled candidate configurations, and the
+candidate with the highest value is selected for training.
+
+\noindent For each detector, we retain the configuration and checkpoint
+achieving the highest validation mAP@0.5 across its trials.
+Consequently, Faster R-CNN and YOLO may use different learning rates,
+weight decay values and checkpoint epochs despite following the same
+search procedure. The test set remains excluded from hyperparameter
+tuning and model selection.
+
+\newpage
 
 \subsection{Training Behaviour}
 \label{sec:trainingbehaviour}
