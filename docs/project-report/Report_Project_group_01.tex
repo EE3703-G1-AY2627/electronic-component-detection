@@ -1683,6 +1683,7 @@ ensuring that the window contains regions from all four images. The source image
 \newpage
 
 \subsubsection{Computing Environment}
+\label{sec:computingenvironment}
 
 \noindent Both detectors are trained using PyTorch with CUDA on an NVIDIA A100 GPU with 40\,GB of memory. We use the A100 to accelerate training and accommodate the memory requirements of the models, particularly when performing multiple training runs during hyperparameter optimisation.
 
@@ -1714,6 +1715,7 @@ ensuring that the window contains regions from all four images. The source image
 \noindent Component counting is evaluated separately using the mean absolute count error for each class and exact inventory accuracy. The latter measures the proportion of test images for which the predicted counts of all three component classes are correct. These metrics assess whether the detections support the intended application of identifying missing or excess laboratory components.
 
 \subsubsection{Inference Speed and Model Size}
+\label{sec:inferencespeedandmodelsize}
 
 \noindent For inference benchmarking, the selected checkpoints will be loaded onto the same NVIDIA T4 GPU. Both detectors will use a batch size of 1, \(640 \times 640\) inputs and single-precision computation (FP32), with evaluation mode enabled and gradient computation disabled.
 
@@ -2073,6 +2075,246 @@ The RPN first generates candidate regions, after which the RoI detection head us
 Our YOLO detector instead predicts bounding boxes directly from the fused feature maps, without a separate proposal-refinement stage.
 
 \noindent In summary, these results show that both detectors meet our proposed average-precision targets and class specific targets, with YOLO achieving slightly higher mAP@0.5 and Faster R-CNN achieving higher mAP when averaged across IoU thresholds from \(0.5\) to \(0.95\).
+
+\subsubsection{Precision, Recall and F1-Score}
+\label{sec:precision-recall-f1}
+
+\noindent Having compared average precision as detailed in Section~\ref{sec:average-precision}, we now examine the detections retained at each detector's selected confidence threshold. We use precision to measure the proportion 
+of retained detections that are correct, and recall to measure the proportion of annotated components that are correctly detected. The F1-score combines these two measures through their harmonic mean, defined as:
+\[
+    F_1 = \frac{2PR}{P+R}
+\]
+\noindent Where:
+\[
+    P = \frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FP}}, \qquad 
+    R = \frac{\mathrm{TP}}{\mathrm{TP}+\mathrm{FN}}
+\]
+\noindent Here, \(\mathrm{TP}\), \(\mathrm{FP}\) and \(\mathrm{FN}\) denote true positive, false positive and false negative respectively. A detection is considered a true positive if it has an \(\mathrm{IoU}\ge 0.5\) with a ground-truth bounding box and is of the same class.
+
+\paragraph{Confidence-Threshold Selection}
+Before evaluating the test results, we select a confidence threshold for each detector using the validation set. We consider thresholds from \(0.05\) to \(0.95\), in increments of \(0.01\), and retain the threshold producing the highest overall validation F1-score. The selected values are:
+\[
+    \tau_{\mathrm{YOLO}} = 0.55,
+    \qquad
+    \tau_{\mathrm{Faster\ R\text{-}CNN}} = 0.84.
+\]
+\noindent In which Figure~\ref{fig:chooseoperatingthresh} displays how the overall F1-score changes with the confidence threshold for YOLO (left) and Faster R-CNN (right). From the figure, we observe that the F1-score for YOLO decreases sharply at high confidence thresholds, which thus 
+suggests that many correct detections are removed alongside incorrect predictions. On the contrary, Faster R-CNN maintains a comparatively stable F1-score over a wider range of thresholds, implying that its balance between precision and recall is less sensitive to the threshold within this range.
+
+\noindent During test evaluation, only predictions with confidence scores greater than the corresponding threshold are retained. These thresholds remain fixed, ensuring that the test set does not influence their selection.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/choosingoperthresh.png}
+    \caption{Choosing operating threshold for YOLO (left) and Faster R-CNN (right)}
+    \label{fig:chooseoperatingthresh}
+\end{figure}
+
+\noindent We observe that Faster R-CNN uses a higher confidence threshold than YOLO. This does not directly indicate better detection performance, since the two detectors produce confidence scores using different classification formulations and training objectives. Consequently, the same numerical threshold need not produce the same balance between false detections and missed components. Selecting each threshold through validation F1-score allows this choice to reflect the behaviour of the respective detector.
+
+\paragraph{Test-Set Results}
+Table~\ref{tab:precision-recall-f1} below presents the precision, recall and F1-score obtained on the 50 original test images. For the overall results, we first sum TP, FP and FN across the three classes before applying the equations above.
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|ccc|ccc}
+        & \multicolumn{3}{c|}{\textbf{YOLO}}
+        & \multicolumn{3}{c}{\textbf{Faster R-CNN}} \\
+        \textbf{Class}
+        & \textbf{Precision} & \textbf{Recall} & \textbf{F1}
+        & \textbf{Precision} & \textbf{Recall} & \textbf{F1} \\
+        \hline
+        LED
+        & 0.9933 & 0.9803 & 0.9868
+        & 0.9730 & 0.9474 & 0.9600 \\
+        Resistor
+        & 0.9792 & 0.8868 & 0.9307
+        & 0.9804 & 0.9434 & 0.9615 \\
+        Capacitor
+        & 1.0000 & 0.9400 & 0.9691
+        & 0.9800 & 0.9800 & 0.9800 \\
+        \hline
+        \textbf{Overall}
+        & \textbf{0.9918} & \textbf{0.9529} & \textbf{0.9720}
+        & \textbf{0.9759} & \textbf{0.9529} & \textbf{0.9643}
+    \end{tabular}
+    \caption{Test precision, recall and F1-score at IoU \(0.5\), for YOLO (\(0.55\)) and Faster R-CNN (\(0.84\))}
+    \label{tab:precision-recall-f1}
+\end{table}
+
+\noindent Taking a look at Table~\ref{tab:precision-recall-f1}, we observe that both detectors achieve the same overall recall of \(0.9529\), while YOLO achieves higher precision:
+\[
+    \text{Precision}_{\mathrm{YOLO}} = 0.9918,
+    \qquad
+    \text{Precision}_{\mathrm{Faster \ R\text{-}CNN}} = 0.9759.
+\]
+\noindent Thus, both detectors correctly detect the same proportion of annotated components, but YOLO retains fewer false detections. Its higher precision, together with equal overall recall, explains its higher overall F1-score of \(0.9720\), compared to 
+\(0.9643\) for Faster R-CNN. One possible explanation is that YOLO more effectively separates correct and incorrect predictions by confidence in these test images (due to the lower threshold), allowing its selected threshold to reject more incorrect predictions 
+while retaining the same total number of correct detections, whereas Faster R-CNN accepts more incorrect prediction, leading to a lower precision.
+
+\newpage
+
+\subsubsection{Precision--Recall Curves and Confusion Matrices}
+\label{sec:curves-confusion}
+
+\noindent Following the numerical results as in Section~\ref{sec:precision-recall-f1}, we now examine the precision--recall curves and confusion matrices of both detectors. The curves show how precision and recall change as progressively lower-confidence predictions are included, while the confusion matrices show the types of errors made at the selected operating thresholds.
+
+\paragraph{Precision--Recall Curves}
+Figure~\ref{fig:test-pr-curves} displays the test precision--recall curves for the three component classes at a fixed IoU matching threshold of \(0.5\). As seen in Figure~\ref{fig:test-pr-curves}, the coloured circles 
+(red, green and blue for LED, Resistor and Capacitor respectively) on both curves indicates each class's
+precision and recall at the detector's selected operating confidence threshold of \(0.55\) and \(0.84\) for YOLO and Faster R-CNN as mentioned in the Section~\ref{sec:precision-recall-f1}. 
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.90\textwidth]{images/test-pr-curves.png}
+    \caption{Test precision--recall curves at IoU \(0.5\) for YOLO (left) and Faster R-CNN (right).}
+    \label{fig:test-pr-curves}
+\end{figure}
+
+\noindent Taking a look at Figure~\ref{fig:test-pr-curves}, we observe that both detectors maintain high precision across most of the recall range. This indicates that correct detections generally appear before incorrect predictions in the confidence ranking. 
+Hence, a large proportion of the annotated components can be correctly detected before precision decreases substantially, potentially explaining the high AP@0.5 values reported in Section~\ref{sec:average-precision}.
+
+\noindent Towards the high-recall ends of several curves, precision decreases as additional lower-confidence predictions are included. This occurs when the added predictions introduce false detections. These may include duplicate predictions, incorrect class assignments or bounding boxes that do not satisfy the IoU requirement. Hence, including more predictions does not necessarily improve detection performance.
+
+\paragraph{Confusion Matrices}
+Figure~\ref{fig:test-confusion} presents the confusion matrices at the selected operating thresholds of \(0.55\) for YOLO and \(0.84\) for Faster R-CNN as mentioned previously. Both matrices use an IoU matching threshold of \(0.5\). 
+Rows represent ground-truth classes, while columns represent predicted classes. 
+
+\noindent From Figure~\ref{fig:test-confusion}, we observe that YOLO has no matched detections assigned to an incorrect component class. Faster R-CNN has one such error, where an LED is predicted as a capacitor. This isolated error may arise 
+from similarities in appearance or limited visible detail, although the corresponding image would need to be inspected to determine a more specific explanation.
+
+\noindent Most remaining errors appear in the background row or column. This suggests that unmatched predictions and missed components are more prominent than confusion between the three component classes. A missed component may have no prediction, or its prediction may have been removed by confidence filtering. Alternatively, a predicted box may fail to satisfy the IoU requirement, leaving both an unmatched prediction and an unmatched annotation. The matrices therefore identify the outcomes of these errors, while visual inspection of the predictions is needed to distinguish their underlying causes.
+
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.95\textwidth]{images/test-confusion-matrices.png}
+    \caption{Test confusion matrices at IoU \(0.5\) for YOLO (left) and Faster R-CNN (right)}
+    \label{fig:test-confusion}
+\end{figure}
+
+\newpage
+
+\subsubsection{Validation and Test Performance}
+\label{sec:validation-test-performance}
+
+\noindent We next compare the performance of the selected checkpoints on the validation and test sets. Table~\ref{tab:validation-test} presents the resulting comparison, where
+the same evaluation procedure is applied to both partitions, with precision, recall and F1-score 
+calculated using each detector's validation-selected confidence threshold as mentioned in Section~\ref{sec:precision-recall-f1}. 
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|cc|cc}
+        & \multicolumn{2}{c|}{\textbf{YOLO}} & \multicolumn{2}{c}{\textbf{Faster R-CNN}} \\\hline
+        \textbf{Metric} & \textbf{Validation} & \textbf{Test} & \textbf{Validation} & \textbf{Test} \\
+        \hline
+        \(\mathrm{mAP@0.5}\)
+        & 0.8572 & 0.9957 & 0.8602 & 0.9894 \\
+        \(\mathrm{mAP@0.5:0.95}\)
+        & 0.4697 & 0.5876 & 0.4917 & 0.6375 \\
+        Precision
+        & 0.8672 & 0.9918 & 0.7727 & 0.9759 \\
+        Recall
+        & 0.8102 & 0.9529 & 0.8686 & 0.9529 \\
+        F1-score
+        & 0.8377 & 0.9720 & 0.8179 & 0.9643 \\
+    \end{tabular}
+    \caption{Validation and test performance of the selected checkpoints}
+    \label{tab:validation-test}
+\end{table}
+
+\noindent From Table~\ref{tab:validation-test}, we observe that both detectors achieve higher test scores across all five metrics. 
+For YOLO, mAP@0.5 increases from \(0.8572\) on validation to \(0.9957\) on test, giving a difference of \[0.9957-0.8572=0.1385=13.85 \text{ percentage points}\] and for Faster R-CNN, the corresponding increase is from 
+\(0.8602\) to \(0.9894\), giving a difference of \[0.9894-0.8602=0.1292=12.92 \text{ percentage points}\]
+
+\noindent A possible explanation is the difference in composition between the two partitions. As described previously, the validation set contains 20 publicly sourced images and 20 original 
+photographs, while the test set consists entirely of 50 original photographs. The publicly sourced images may introduce greater variation in component appearance, backgrounds, 
+image quality and annotation characteristics. Consequently, the mixed validation set may present a more varied detection task than the original test photographs.
+
+\noindent Further, the original photographs used during training may also help the detectors learn visual characteristics shared with the original test images, for instance component packages and photographic conditions. This could contribute to stronger performance on the intended application setting. However, the combined validation scores do not establish whether publicly sourced images are responsible for the lower performance. Evaluating the public and original portions of the validation set separately would be needed to examine this explanation directly.
+
+\noindent Taking a look at Table~\ref{tab:validation-test}, we also observe that Faster R-CNN achieves higher mAP@0.5:0.95 on both partitions. Thus, its advantage when performance is averaged across higher IoU thresholds is consistent across validation and test evaluation. Similarly, YOLO achieves higher overall precision and F1-score on both partitions, although Faster R-CNN has higher validation recall and the two detectors have equal test recall.
+
+\noindent Overall, the results show strong performance on the held-out original photographs. Nevertheless, the higher test scores should be interpreted in the context of the different dataset compositions and the limited number of images in each partition. They do not establish that similarly high performance would be maintained across a broader range of component appearances and photographic conditions.
+
+\newpage
+
+\subsubsection{Inference Efficiency and Model Size}
+\label{sec:inference-efficiency}
+
+\noindent Finally, we compare the computational efficiency and parameter counts of both detectors. Following the benchmarking procedure described in Section~\ref{sec:inferencespeedandmodelsize}, both selected checkpoints are evaluated on the same NVIDIA T4 GPU, using a batch size of \(1\), \(640 \times 640\) input images and single-precision computation (FP32).
+
+\begin{table}[h!]
+    \centering
+    \begin{tabular}{l|cc}
+        \textbf{Metric} & \textbf{YOLO} & \textbf{Faster R-CNN} \\
+        \hline
+        Mean inference latency (ms) & 44.10 & 70.08 \\
+        Latency standard deviation (ms) & 2.29 & 1.45 \\
+        Frames per second (FPS) & 22.68 & 14.27 \\
+        Total parameters (millions) & 30.89 & 41.31 \\
+    \end{tabular}
+    \caption{Inference efficiency and model size of both detectors.}
+    \label{tab:inference-efficiency}
+\end{table}
+
+\paragraph{Inference Speed}
+From Table~\ref{tab:inference-efficiency}, we observe that YOLO achieves a lower mean inference latency of \(44.10\,\mathrm{ms}\) per image, 
+compared with \(70.08\,\mathrm{ms}\) for Faster R-CNN. Relative to Faster R-CNN, this represents a latency reduction of approximately:
+\[
+    \frac{70.08 - 44.10}{70.08} \times 100\%
+    \approx 37.1\%.
+\]
+\noindent Therefore, the number of images the each detector can process in one second, or equivalently the \textit{Frames per second (FPS)} is:
+\[
+    \mathrm{FPS}_{\mathrm{YOLO}} = \frac{1}{44.10\times10^{-3}}
+    = \frac{1000}{44.10}
+    \approx 22.68,
+    \qquad
+    \mathrm{FPS}_{\mathrm{Faster\ R\text{-}CNN}} = \frac{1}{70.08\times10^{-3}}
+    = \frac{1000}{70.08}
+    \approx 14.27.
+\]
+\noindent Where we can see that YOLO achieves:
+\[
+    \frac{22.68}{14.27} \approx 1.59\times
+\]
+\noindent the processing rate of Faster R-CNN. This result is as expected, as YOLO predicts bounding boxes and class scores directly from the fused feature maps, 
+whereas Faster R-CNN additionally generates region proposals, extracts features for the proposed regions and process them through its RoI detection head. Thus, we expect that the two-stage 
+Faster R-CNN should yield a higher inference latency.
+
+\noindent Taking a look at Table~\ref{tab:inference-efficiency}, we observe that
+YOLO has a latency standard deviation of \(2.29\,\mathrm{ms}\), compared with \(1.45\,\mathrm{ms}\) for Faster R-CNN. These values describe variation across the 50 timed images. A possible contributor is the image-dependent workload of post-processing, since different images produce different numbers of candidate detections.
+
+\paragraph{Parameter Counts}
+We also observe that YOLO contains fewer parameters, with \(30.89\) million compared with \(41.31\) million for Faster R-CNN. This corresponds to approximately:
+\[
+    \frac{41.31 - 30.89}{41.31} \times 100\%
+    \approx 25.2\%
+\]
+\noindent fewer parameters. Both detectors use the same ResNet-50 backbone, containing approximately \(23.45\) million parameters. Hence, it is evident that the difference arises from their 
+detector-specific components. Taking a look at Figure~\ref{fig:trainableparameterstable}, in particular, the RoI head of the Faster R-CNN contributes a total of 13.92 million parameters, whereas YOLO's 
+neck and detection head in together contain:
+\[
+    5.32 + 2.12 = 7.44 \text{ million}< 13.92\text{ million}
+\]
+\noindent Hence, the RoI head contributes substantially to Faster R-CNN's larger parameter count.
+\newpage
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/trainableparameterstable.png}
+    \caption{Per layer parameters for both YOLO and Faster R-CNN}
+    \label{fig:trainableparameterstable}
+\end{figure}
+
+\noindent Taken together with the detection results, these measurements illustrate the trade-off between the two implementations. 
+YOLO provides faster inference and a smaller model while achieving slightly higher mAP@0.5. 
+Faster R-CNN requires more computation and parameters, but achieves higher mAP when averaged across IoU thresholds from \(0.5\) to \(0.95\). 
+For the intended photograph-based component-checking application, YOLO therefore offers an advantage in processing speed, 
+while Faster R-CNN offers stronger detection performance when greater bounding-box overlap is required. 
+The reported latency covers detector processing only; the complete application would also incur image-loading, preprocessing and display time.
 
 \newpage
 
