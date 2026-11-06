@@ -128,6 +128,128 @@ limitations, and failure cases.
 
 \section{Dataset Execution}
 
+\noindent This section outlines our data preparation process for object detection. Our dataset strategy follows the general pipeline:
+\[
+    \text{Data Collection} \rightarrow \text{Data Annotation} \rightarrow \text{Data Augmentation}
+\]
+\noindent The data collection process resulted in the dataset structure as discussed in Section~\ref{sec:dataset-structure}.
+
+\subsection{Dataset Structure}
+\label{sec:dataset-structure}
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{l|ccccc}
+        \textbf{Split}
+        & \begin{tabular}{@{}c@{}}\textbf{Distinct} \\ \textbf{photos}\end{tabular}
+        & \begin{tabular}{@{}c@{}}\textbf{+ Saved} \\ \textbf{augmented copies}\end{tabular}
+        & \begin{tabular}{@{}c@{}}\textbf{= Total} \\ \textbf{images}\end{tabular}
+        & \begin{tabular}{@{}c@{}}\textbf{Public} \\ \textbf{images}\end{tabular}
+        & \begin{tabular}{@{}c@{}}\textbf{Original} \\ \textbf{images}\end{tabular} \\
+        \hline
+        Training & 208 & 352 & \textbf{560} \((208 + 352)\) & 340 & 220 \\
+        Validation & 40 & 0 & \textbf{40} & 20 & 20 \\
+        Test & 50 & 0 & \textbf{50} & 0 & 50 \\
+        \hline
+        \textbf{Total} & \textbf{298} & \textbf{352} & \textbf{650} & \textbf{360} & \textbf{290} \\
+    \end{tabular}
+    \caption{Dataset structure across the training, validation and test splits}
+    \label{tab:dataset-structure}
+\end{table}
+
+\paragraph{Why we used more original training images than planned}
+Our proposal planned 50 original photos in the training set while the actual set uses 90 distinct original photos (220 training images including copies). We made this change because the detector is meant for a first-year university student checking components in a teaching lab. The test photos therefore show realistic set-ups where breadboard circuits and loose components on lab benches, desks, wooden bences and grid mats, photographed with a phone at an arm's-length distance. Neither public datasets reflects this set-up well. The reasons for each dataset is given below:
+
+\begin{itemize}
+    \item \textbf{Roboflow AI Breadboard photos are taken very close to the camera}, with one breadboard filling most of the frame. Our original photos are taken from further away, so components appear smaller. The median box size is 51 px in the original photos against 65 px in the Roboflow photos.
+    \item \textbf{ElectroCom61 photos usually show one component class} among unrelated objects such as staplers, Arduino microcontrollers, sticky notes and hand grippers; 28 of its 41 photos contain only capacitors. These photos also show few circuits assembled on a breadboard: where a breadboard appears, it is usually empty and lying among the other objects. When used in isolation, this dataset is likely to reduce detection accuracy for each target class, because the models would never learn the breadboard as part of the background. A populated breadboard is useful to train the model on the general positions of each component when they are fixed into a breadboard. Our original images simulate the general structure of each target class in an electric curcuit set-up. A model that has not seen components in this setting may mistake these breadboard features for small LEDs or resistors, which causes false positives. This is likely to be the case when the Electrocom61 dataset is used with less original images. Hence, the need to increase number of original images to reflect a university setting.
+
+    \medskip
+
+    However, this dataset is still included as it is useful for training the models on what object is not from among the target classes (i.e.\ LED, resistor and capacitor) and better detect these components at a greater distance away from the camera.
+
+    \medskip
+
+    The Electrocom61 dataset has these 2 benefits:
+    \begin{enumerate}
+        \item Reduce the number of false positives as the model is less likely to detect a non-target object as a capacitor, LED or resistor.
+        \item Improve the model precision as it can better detect the target components when they are further away from the camera and amongst surrounding non-target components. Also, this dataset helps the model to better distinguish between an actual target class from its look-alike, as evidenced from the high validation score of \(0.85\) during training. For example, a resistor and a diode looks similar when both these objects are far from the camera:
+    \end{enumerate}
+\end{itemize}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=0.24\textheight]{images/1.png}
+    \hfill
+    \includegraphics[height=0.24\textheight]{images/2.png}
+    \caption{Look-alike diodes (left) and resistors (right)}
+    \label{fig:lookalike-diode-resistor}
+\end{figure}
+
+\paragraph{Why the training set was kept at 560 images}
+We kept the training set at about the size planned in the proposal (550 images) rather than growing it, for three reasons:
+\begin{enumerate}
+    \item \textbf{Domain balance.} The extra original photos replaced public photos instead of being added on top, so the training set moved towards our target setting without being dominated by public scenes.
+    \item \textbf{Annotation quality.} A fixed size let us check every label against our annotation guidelines instead of adding loosely checked public images.
+    \item \textbf{Fair tuning within our compute budget.} Each detector was tuned with 12 Bayesian optimisation trials on a single Kaggle T4 GPU. Keeping the planned size meant every trial used the same data budget we had planned for, so results across trials and between the two detectors remain comparable.
+\end{enumerate}
+
+\paragraph{Saved augmented copies}
+The 352 augmented copies were made from 167 of the 208 distinct training photos (one to three copies each). The remaining 41 photos, including all 40 taken on 31 October, were kept unaltered. The copies mainly rotate the photos by about \(90^\circ\), \(180^\circ\) and \(270^\circ\). A smaller number add slight tilts, flips and changes in brightness and hue (copy brightness ranges from about \(0.6\times\) to \(1.4\times\) of the original).
+
+\noindent The purpose is to train both detectors to recognise each component at any orientation. On a breadboard, components can point in any direction, and a phone may be held in portrait or landscape. Lecture 5 asks for objects ``at various distances and angles from the camera'' (p15), and lists rotation as a spatial-level augmentation that ``change[s] the geometry or position of the image content'' (p29). Rotating in \(90^\circ\) steps has a further advantage: an axis-aligned bounding box stays tight after the rotation. This avoids the ``loose box'' problem that Lecture 5 warns of for arbitrary rotations (p32). It matters most for thin resistors, whose boxes would otherwise grow to include background. All copies stay in the training set, so no rotated version of a training photo can appear in validation or test.
+
+\newpage
+
+\subsection{Original Data Collection}
+\label{sec:original-data-collection}
+
+\noindent We captured approximately 150 original photographs with a smartphone across three different environments: the E4A electronics laboratory, a classroom, and at home against a grid mat. Lighting included warm, cool, and side-angled sources. Camera distance, angle, orientation, framing, and partial occlusion were varied deliberately.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.35\textwidth]{images/3.png}
+    \caption{Original image}
+    \label{fig:original-image}
+\end{figure}
+
+\noindent We also utilized publicly-available data sources such as those from Roboflow AI Breadboard images. ElectroCom61 images were also used. They were sampled by brightness, so the selection covered a range of lighting. These images were then placed into three equal-width bands based on their computed luminance.
+
+\noindent We then drew images from this pool of images for our training, test, and validation set. We ensured that these sets had data evenly distributed from the different sources to ensure that the final test score would be better and we would not have overfitting.
+
+\noindent Images were labelled in LabelImg as well as Roboflow Annotate. Every visible instance was annotated, including partially occuluded components (when enough of that component remained to identify the class confidently). Box conventions were fixed so that several annotators could be aggregated and could produce consistent labels. This was applicable in the cases of the external datasets which had other classes or split certain classes such LED into \texttt{Red\_LED}, \texttt{Blue\_LED} for example.
+
+\noindent Public annotation were also re-checked against the labelling standards to ensure that the labels were accurate across the whole dataset.
+
+\noindent We also included the pipeline for dataset creation. Every image passed through collection, cleaning, annotation/ annotation verification, split, resize, training-only augmentation. Corrupted files were removed, with blurred, badly exposed or unannotatable images being excluded. Exact duplicates were found in file hash and manual review. We also experimented with perceptual hashing to ensure that images taken were not too similar.
+
+\paragraph{Class Imbalance}
+Balance was measured in terms of object instances and not images because a single breadboard image can contain several resistors but only a single LED. We did not force equal counts, since real circuits are naturally uneven. Instead, we limited extreme imbalance by photographing simple one- or two components component arrangements, preferring images with under-represented classes during selection, oversampling training images that contain minority classes, and augmenting minority-class images more often. This helped to better balance the ratio of class labels.
+
+\noindent The 50 test photographs were assigned before any training and captured in separate sessions with different circuit layouts. The validation set (50 photos) was split from the training pool before augmentation. All photographs from one build or burst stayed in one split, and no augmented copy crossed a split boundary.
+
+\paragraph{Augmentation}
+Augmentation was applied only to the training images, with the boxes transformed alongside the image.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{l|l|l}
+        \textbf{Category} & \textbf{Transform} & \textbf{Setting} \\
+        \hline
+        Appearance & Brightness/ contrast & \(\pm 20\%\) \\
+        Appearance & Hue/ Saturation & \(\pm 10\%\) \\
+        Appearance & Gaussian blur & \(P = 0.10\) \\
+        Appearance & Gaussian noise & \(P = 0.10\) \\
+        Spatial & Horizontal/ Vertical flip & Randomly \\
+        Spatial & Rotation & Random rotations \\
+        Spatial & Scale & \(0.8\)--\(1.2\times\) \\
+        Spatial & Translation & Ensured that objects are kept visible \\
+        Mixing & Mosaic & Checked by hand \\
+    \end{tabular}
+    \caption{Training augmentation settings}
+    \label{tab:dataset-augmentation}
+\end{table}
+
 \newpage
 
 \section{Methodology \& Implementation}
@@ -256,6 +378,461 @@ resolution decreases while the number of channels increases, producing a hierarc
 
 \subsection{Faster R-CNN}
 \label{sec:fasterrcnn}
+
+\noindent For the two-stage detector, we implemented a custom Faster R-CNN architecture with a Feature Pyramid Network (FPN). The model uses the ImageNet-pretrained ResNet-50 backbone described in Section~\ref{sec:resnet50}, providing a common feature-extraction backbone architecture for comparison with our YOLOv8-style detector.
+
+\noindent Following the two-stage approach, the model first generates candidate regions that may contain 3objects. A second-stage detection head then classifies these regions and refines their bounding boxes. The backbone features are shared between the two stages, avoiding separate feature extraction for each candidate region.
+
+\noindent The following subsections describe our feature-fusion network, anchor generation, Region Proposal Network, region-based detection head, training losses, and inference procedure.
+
+\newpage
+
+\subsubsection{Understanding the Architecture}
+\label{sec:frcnn-architecture}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=0.82\textheight]{images/4.png}
+    \caption{Architecture of the Faster\_RCNN}
+    \label{fig:frcnn-architecture}
+\end{figure}
+
+\newpage
+
+\noindent Our detector consists of five main components:
+\begin{enumerate}
+    \item A ResNet-50 backbone for extracting hierarchical image features.
+    \item A Feature Pyramid Network for combining information across feature resolutions.
+    \item An anchor generator that defines candidate bounding boxes at different positions, scales, and aspect ratios.
+    \item A Region Proposal Network that estimates objectness and refines anchors into proposals.
+    \item A region-based detection head that classifies proposals and performs further bounding-box refinement.
+\end{enumerate}
+
+\noindent Given an input image, the backbone \(\mathcal{B}\) produces:
+\[
+    \left(C_{2}, C_{3}, C_{4}, C_{5}\right) = \mathcal{B}\left(\mathbf{x}\right)
+\]
+\noindent The FPN, denoted by \(\mathcal{N}\), transforms these features into a pyramid:
+\[
+    \left(P_{2}, P_{3}, P_{4}, P_{5}, P_{6}\right) = \mathcal{N}\left(C_{2}, C_{3}, C_{4}, C_{5}\right)
+\]
+\noindent The RPN uses all five pyramid levels to generate proposals:
+\[
+    R = \operatorname{RPN}\left(P_{2}, P_{3}, P_{4}, P_{5}, P_{6}\right)
+\]
+\noindent For each proposal, multi-scale RoIAlign extracts a fixed-size feature representation from \(P_{2}\) to \(P_{5}\).
+
+\noindent The detection head then produces class scores and bounding-box corrections:
+\[
+    \widehat{Y} = \mathcal{H}\left(\operatorname{RoIAlign}\left(P_{2}, P_{3}, P_{4}, P_{5}, R\right)\right)
+\]
+\noindent Unlike our YOLOv8-style detector, which predicts directly from dense feature-map locations, Faster R-CNN uses an intermediate proposal-selection stage before final classification and localization.
+
+\subsubsection{Backbone Adaptation and Feature-Fusion Neck}
+\label{sec:frcnn-neck}
+
+\noindent Our implementation uses all four residual-stage outputs of ResNet-50. For the \(640\times 640\) input, the Backbone feature dimensions, expressed as height \(\times\) width \(\times\) channels:
+\begin{align*}
+    C_{2} &: 160\times160\times256 \\
+    C_{3} &: 80\times80\times512 \\
+    C_{4} &: 40\times40\times1024 \\
+    C_{5} &: 20\times20\times2048
+\end{align*}
+\noindent The initial convolutional stem and first residual stage are frozen, while the remaining residual stages are fine-tuned. Frozen batch normalization is used throughout the backbone, keeping its statistics and affine parameters fixed.
+
+\noindent The backbone receives RGB tensors scaled to \(\left[0,1\right]\). ImageNet normalization is applied internally using:
+\[
+    \boldsymbol{\mu} = \left(0.485, 0.456, 0.406\right), \qquad
+    \boldsymbol{\sigma} = \left(0.229, 0.224, 0.225\right)
+\]
+\noindent with each channel normalized as:
+\[
+    x'_{c} = \frac{x_{c} - \mu_{c}}{\sigma_{c}}
+\]
+\noindent Consequently, the data loader does not apply a second normalization step.
+
+\paragraph{Top-Down Feature Fusion}
+\label{sec:frcnn-topdown}
+Our custom FPN follows the top-down and lateral-connection design. It combines the spatial detail of earlier backbone features with information propagated from deeper features.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.75\textwidth]{images/5.png}
+    \caption{Python Implementation of FPN}
+    \label{fig:frcnn-fpn}
+\end{figure}
+
+\noindent Each backbone output first passes through a separate \(1\times 1\) convolution that projects it to 256 channels. Let \(L_{i}\) denote this lateral projection. The intermediate top-down features are:
+\begin{align*}
+    M_{5} &= L_{5}\left(C_{5}\right), \\
+    M_{4} &= L_{4}\left(C_{4}\right) + \operatorname{Upsample}\left(M_{5}\right), \\
+    M_{3} &= L_{3}\left(C_{3}\right) + \operatorname{Upsample}\left(M_{4}\right), \\
+    M_{2} &= L_{2}\left(C_{2}\right) + \operatorname{Upsample}\left(M_{3}\right).
+\end{align*}
+\noindent Nearest-neighbour interpolation resizes each deeper feature map to match the spatial dimensions of the next lateral feature map. Element-wise addition is possible because both inputs have the same spatial dimensions and 256 channels.
+
+\noindent Each intermediate feature then passes through a separate \(3\times 3\) convolution with padding 1:
+\[
+    P_{i} = \operatorname{Conv}_{3\times 3, i}\left(M_{i}\right), \qquad \text{for } i = 2, 3, 4, 5
+\]
+\noindent An additional level is generated by applying stride-2 max pooling with a \(1\times 1\) kenel to \(P_{5}\):
+\[
+    P_{6} = \operatorname{MaxPool}\left(P_{5}, \text{kernel size} = 1, \text{stride} = 2\right)
+\]
+\noindent The resulting pyramid dimensions are:
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{c|c|c}
+        \textbf{Level}
+        & \begin{tabular}{@{}c@{}}\textbf{Feature dimensions:} \\ \textbf{height \(\times\) width \(\times\) channels}\end{tabular}
+        & \textbf{Downsampling factor} \\
+        \hline
+        \(P_{2}\) & \(160\times160\times256\) & 4 \\
+        \(P_{3}\) & \(80\times80\times256\) & 8 \\
+        \(P_{4}\) & \(40\times40\times256\) & 16 \\
+        \(P_{5}\) & \(20\times20\times256\) & 32 \\
+        \(P_{6}\) & \(10\times10\times256\) & 64 \\
+    \end{tabular}
+    \caption{Feature pyramid dimensions and downsampling factors}
+    \label{tab:frcnn-pyramid}
+\end{table}
+
+\noindent The finer levels preserve more spatial detail for small components, while the coarser levels provide features suitable for larger image regions. Pyramid levels are associated with spatial scale rather than the component classes.
+
+\newpage
+
+\subsubsection{Anchor Generation}
+\label{sec:frcnn-anchors}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[height=0.55\textheight]{images/6.png}
+    \caption{Python Implementation of Anchor Generator}
+    \label{fig:frcnn-anchor-generator}
+\end{figure}
+
+\noindent Our anchor generator places three anchors at each spatial location of every pyramid level. The configured anchor sizes are: \(a = \left(32, 64, 128, 256, 512\right)\) for \(P_{2}\) to \(P_{6}\) respectively. Each level uses the aspect ratios: \(r = \left(0.5, 1.0, 2.0\right)\). In our implementation, \(r\) represents the width-to-height ratio.
+
+\noindent For anchor size \(a\), the dimensions are:
+\[
+    w_{a} = a \times \sqrt{r}, \qquad h_{a} = \frac{a}{\sqrt{r}}
+\]
+\noindent Anchor centre at feature-map location \(\left(u, v\right)\), with stride \(s\):
+\[
+    c_{x} = \left(u + 0.5\right) \times s, \qquad c_{y} = \left(v + 0.5\right) \times s
+\]
+\noindent Total number of anchors:
+\[
+    N = 3 \times \left(160^{2} + 80^{2} + 40^{2} + 20^{2} + 10^{2}\right) = 102{,}300
+\]
+
+\newpage
+
+\paragraph{Bounding-Box Encoding}\mbox{}\par
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.6\textwidth]{images/7.png}
+    \caption{Python Implementation of Bounding Box Encoder}
+    \label{fig:frcnn-box-encoder}
+\end{figure}
+
+\noindent Both detection stages learn bounding-box corrections relative to a reference box. In the RPN, the reference is an anchor; in the second stage, it is a proposal.
+
+\noindent The reference box have centre \(\left(c_{x}, c_{y}\right)\), width \(w\) and height \(h\). An \(*\) indicates the matched ground-truth value.
+\[
+    \begin{aligned}
+        t_{x} &= \frac{c_{x}^{*} - c_{x}}{w},
+        &\qquad
+        t_{y} &= \frac{c_{y}^{*} - c_{y}}{h} \\[6pt]
+        t_{w} &= \ln\left(\frac{w^{*}}{w}\right),
+        &\qquad
+        t_{h} &= \ln\left(\frac{h^{*}}{h}\right)
+    \end{aligned}
+\]
+\noindent The centre offsets are normalised by the reference dimensions, while changes in width and height are represented logarithmically.
+
+\newpage
+
+\paragraph{Bounding-Box Decoding}\mbox{}\par
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.55\textwidth]{images/8.png}
+    \caption{Python Implementation of Bounding Box Decoder}
+    \label{fig:frcnn-box-decoder}
+\end{figure}
+
+\noindent Given predicted corrections \(\hat{t}_{x}, \hat{t}_{y}, \hat{t}_{w}, \hat{t}_{h}\):
+\[
+    \begin{aligned}
+        \hat{c}_{x} &= c_{x} + \hat{t}_{x}w,
+        &\qquad
+        \hat{c}_{y} &= c_{y} + \hat{t}_{y}h \\[6pt]
+        \hat{w} &= w\exp\left(\hat{t}_{w}\right),
+        &\qquad
+        \hat{h} &= h\exp\left(\hat{t}_{h}\right)
+    \end{aligned}
+\]
+\noindent Then convert the predicted center, width and height into corner coordinates:
+\[
+    \begin{aligned}
+        \hat{x}_{1} &= \hat{c}_{x} - \frac{\hat{w}}{2},
+        &\qquad
+        \hat{y}_{1} &= \hat{c}_{y} - \frac{\hat{h}}{2} \\[6pt]
+        \hat{x}_{2} &= \hat{c}_{x} + \frac{\hat{w}}{2},
+        &\qquad
+        \hat{y}_{2} &= \hat{c}_{y} + \frac{\hat{h}}{2}
+    \end{aligned}
+\]
+\noindent These centre-size values are converted into corner coordinates. To limit exponential overflow, predicted logarithmic width and height changes are capped above at \(\ln\left(1000/16\right)\) before exponentiation.
+
+\newpage
+
+\subsubsection{Region Proposal Network}
+\label{sec:frcnn-rpn}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.65\textwidth]{images/9.png}
+    \caption{Python Implementation of RPN}
+    \label{fig:frcnn-rpn}
+\end{figure}
+
+\noindent The RPN estimates whether each anchor contains an object and predicts four bounding-box corrections for it. Objectness is class-independent: the RPN identifies potential components without deciding whether they are LEDs, resistors or capacitors.
+
+\noindent At each pyramid level, the RPN applies a shared \(3\times 3\) convolution with 256 input and output channels, followed by ReLU:
+\[
+    Z_{i} = \operatorname{ReLU}\left(\operatorname{Conv}_{3\times 3}\left(P_{i}\right)\right), \qquad i \in \left\{2,3,4,5,6\right\}
+\]
+\noindent Two separate \(1\times 1\) convolutional branches then produce:
+\[
+    O_{i} = \operatorname{Conv}_{1\times 1, \mathrm{obj}}\left(Z_{i}\right), \qquad
+    D_{i} = \operatorname{Conv}_{1\times 1, \mathrm{box}}\left(Z_{i}\right)
+\]
+\noindent For a feature map of spatial dimensions \(H_{i}, W_{i}\), their output shapes are:
+\[
+    O_{i} \in \mathbb{R}^{H_{i}\times W_{i}\times 3}, \qquad
+    D_{i} \in \mathbb{R}^{H_{i}\times W_{i}\times 12}
+\]
+\noindent The three objectness logits correspond to the three anchors at each location. The twelve regression outputs provide four corrections for each anchor. Both branches share their weights across all five pyramid levels.
+
+\paragraph{Proposal Selection}
+A sigmoid convert each objectness logit \(o_{j}\) into a score:
+\[
+    s_{j} = \sigma\left(o_{j}\right) = \frac{1}{1 + \exp\left(-o_{j}\right)}
+\]
+\noindent The predictions are converted into proposals through the following steps:
+\begin{enumerate}
+    \item Select the highest-scoring anchors across all pyramid levels: up to 2,000 during training or 1,000 during inference.
+    \item Decode their predicted bounding-box corrections.
+    \item Clip boxes to the image boundaries and remove non-finite predictions.
+    \item Remove boxes with width or height below one pixel.
+    \item Apply non-maximum suppression with an IoU threshold of \(0.7\).
+    \item Retain at most 512 training proposals or 300 inference proposals per image.
+\end{enumerate}
+
+\noindent Proposal selection is performed without gradient tracking. The RPN learns through its objectness and bounding-box regression losses, while the retained proposals are passed to the second-stage detection head.
+
+\subsubsection{Region-Based Detection Head}
+\label{sec:frcnn-head}
+
+\noindent The second-stage detection head classifies each proposal and further refines its bounding box.
+
+\paragraph{Multi-Scale RoIAlign}
+Proposals have different sizes and positions. Our implementation uses Torchvision's MultiScale RoIAlign to extract a fixed-size feature representation from \(P_{2}\) to \(P_{5}\), selecting a suitable pyramid level according to each proposal's size.
+
+\noindent With an output size of \(7\times 7\), 256 feature channels and a sampling ratio of 2, each proposal produces:
+\[
+    F_{\mathrm{RoI}} \in \mathbb{R}^{7\times7\times256}
+\]
+\noindent Flattening this representation gives:
+\[
+    \mathbf{z} \in \mathbb{R}^{12{,}544}, \qquad 12{,}544 = 7\times7\times256
+\]
+
+\paragraph{Fully Connected Layers}
+The flattened features pass through two fully connected layers, each with 1,024 units and a ReLU activation:
+\[
+    \mathbf{h}_{1} = \operatorname{ReLU}\left(W_{1}\mathbf{z} + \mathbf{b}_{1}\right), \qquad
+    \mathbf{h}_{2} = \operatorname{ReLU}\left(W_{2}\mathbf{h}_{1} + \mathbf{b}_{2}\right)
+\]
+\noindent where:
+\[
+    \mathbf{h}_{1}, \mathbf{h}_{2} \in \mathbb{R}^{1024}
+\]
+
+\paragraph{Classification Branch}
+The classification branch produces four logits:
+\[
+    \mathbf{q} = W_{\mathrm{cls}}\mathbf{h}_{2} + \mathbf{b}_{\mathrm{cls}}, \qquad \mathbf{q} \in \mathbb{R}^{4}
+\]
+\noindent The four classes are:
+\[
+    0 = \text{Background}, \quad 1 = \text{LED}, \quad 2 = \text{resistor}, \quad 3 = \text{capacitor}
+\]
+
+\paragraph{Bounding-Box Regression Branch}
+A separate branch produces 16 regression values:
+\[
+    \mathbf{d} = W_{\mathrm{box}}\mathbf{h}_{2} + \mathbf{b}_{\mathrm{box}}, \qquad \mathbf{d} \in \mathbb{R}^{16}
+\]
+\noindent These represent four corrections for each of the four classes:
+\[
+    \mathbf{d} = \left[\mathbf{d}^{(0)}, \mathbf{d}^{(1)}, \mathbf{d}^{(2)}, \mathbf{d}^{(3)}\right], \qquad
+    \mathbf{d}^{(c)} = \left(\hat{t}_{x}^{(c)}, \hat{t}_{y}^{(c)}, \hat{t}_{w}^{(c)}, \hat{t}_{h}^{(c)}\right)
+\]
+\noindent During training, bounding-box regression is supervised only for positive proposals, using the corrections corresponding to their ground-truth class. During inference, the foreground-class corrections refine proposals into the final candidate detections.
+
+\newpage
+
+\subsubsection{Label Assignment and Loss Functions}
+\label{sec:frcnn-loss}
+
+\noindent The RPN and region-based detection head use separate matching and sampling procedures to select training examples.
+
+\paragraph{RPN Anchor Assignment}
+Each anchor is matched to the ground-truth box with the highest intersection over union (IoU). Its objectness label is assigned as:
+\[
+    y_{j} = \begin{cases}
+        1, & \max_{g} \operatorname{IoU}\left(a_{j}, g\right) \geq 0.7, \\
+        0, & \max_{g} \operatorname{IoU}\left(a_{j}, g\right) < 0.3, \\
+        -1, & \text{otherwise}.
+    \end{cases}
+\]
+\noindent \(a_{j}\) is anchor \(j\), and \(g\) denotes a ground-truth box. Anchors labelled \(-1\) are ignored.
+
+\noindent Anchors tied for each ground-truth object's highest IoU are also promoted to positives. The RPN then randomly samples up to 256 anchors per image, including at most 128 positives, with the remaining positions filled by negatives.
+
+\paragraph{Proposal Assignment}
+During training only, ground-truth boxes are appended to the RPN proposals to provide positive candidates for the second stage.
+
+\noindent Each proposal is matched to its highest IoU ground-truth box. Proposals with IoU at least \(0.5\) receive the matched component class; those below \(0.5\) are labelled as background:
+\[
+    y_{j}^{\mathrm{RoI}} = \begin{cases}
+        c_{j}^{*}, & \operatorname{IoU}\left(r_{j}, g_{j}^{*}\right) \geq 0.5, \\
+        0, & \text{otherwise}.
+    \end{cases}
+\]
+\noindent The detection head samples up to 128 proposals per image, including at most 32 positives. Ground-truth boxes are not appended during validation or test inference.
+
+\paragraph{Classification Losses}
+The RPN uses binary cross-entropy with logits over its sampled anchors:
+\[
+    \mathcal{L}_{\mathrm{RPN,cls}} = -\frac{1}{\left|S\right|}\sum_{j\in S}\left[y_{j}\ln\sigma\left(o_{j}\right) + \left(1 - y_{j}\right)\ln\left(1 - \sigma\left(o_{j}\right)\right)\right]
+\]
+\noindent where \(S\) is the sampled anchor set and \(o_{j}\) is the objectness logit.
+
+\noindent The second-stage head uses four-class cross-entropy over sampled proposals:
+\[
+    \mathcal{L}_{\mathrm{RoI,cls}} = -\frac{1}{\left|R\right|}\sum_{j\in R}\ln p_{j, y_{j}^{\mathrm{RoI}}}
+\]
+\noindent where \(p_{j,c}\) is the softmax probability for class \(c\).
+
+\paragraph{Bounding-Box Regression Losses}
+Both stages use Smooth L1 loss on positive examples. For regression error \(e\):
+\[
+    \operatorname{SmoothL1}_{\beta}\left(e\right) = \begin{cases}
+        \dfrac{e^{2}}{2\beta}, & \left|e\right| < \beta, \\[8pt]
+        \left|e\right| - \dfrac{\beta}{2}, & \text{otherwise},
+    \end{cases}
+    \qquad \beta = \frac{1}{9}.
+\]
+\noindent For either stage, the regression loss is:
+\[
+    \mathcal{L}_{\mathrm{box}} = \frac{1}{4\left|P\right|}\sum_{j\in P}\sum_{k\in\left\{x,y,w,h\right\}}\operatorname{SmoothL1}_{\beta}\left(\hat{t}_{j,k} - t_{j,k}\right)
+\]
+\noindent where \(P\) contains positive examples. The RPN predicts corrections relative to anchors, while the second stage predicts corrections relative to proposals. For the second stage, only the regression outputs corresponding to the ground-truth class are supervised.
+
+\noindent If no positive examples are available, the corresponding regression loss is set to a differentiable zero.
+
+\paragraph{Combined Training Objective}
+The four components are added with equal coefficients:
+\[
+    \boxed{
+        \mathcal{L} = \mathcal{L}_{\mathrm{RPN,cls}} + \mathcal{L}_{\mathrm{RPN,box}} + \mathcal{L}_{\mathrm{RoI,cls}} + \mathcal{L}_{\mathrm{RoI,box}}
+    }
+\]
+\noindent In our implementation, RPN losses are calculated per image and averaged across the batch. The second-stage losses are calculated over sampled proposals concatenated across the batch.
+
+\subsubsection{Inference and Post-Processing}
+\label{sec:frcnn-inference}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.46\textwidth]{images/10a.png}
+    \hfill
+    \includegraphics[width=0.46\textwidth]{images/10b.png}
+    \caption{Python Implementation of Inference and post processing (the listing continues from the left panel to the right panel)}
+    \label{fig:frcnn-inference}
+\end{figure}
+
+\noindent During inference, the RPN supplies up to 300 proposals per image. The region-based detection head predicts class logits and class-specific bounding-box corrections for these proposals. Post-processing converts these outputs into final component detections.
+
+\newpage
+
+\paragraph{Class Probabilities and Confidence Filtering}
+Softmax converts the four classification logits into probabilities:
+\[
+    p_{j,c} = \frac{\exp\left(q_{j,c}\right)}{\sum_{k=0}^{3}\exp\left(q_{j,k}\right)}
+\]
+\noindent where \(j\) indexes a proposal and \(c\) indexes a class.
+
+\noindent The background class, \(c = 0\), is excluded from final detections. Each foreground class is considered separately, retaining proposal--class predictions satisfying:
+\[
+    p_{j,c} > \tau_{\mathrm{conf}}, \qquad c \in \left\{1,2,3\right\}
+\]
+\noindent Our detector uses a low internal confidence threshold of \(\mathbf{0.001}\) to preserve predictions for constructing precision--recall curves during AP evaluation. Separate operating thresholds are applied for detection diagnostics and component counting.
+
+\paragraph{Bounding-Box Decoding}
+For each retained proposal--class prediction, the corresponding class-specific regression outputs refine the proposal using the decoding equations described previously.
+
+\noindent The decoded boxes are clipped to the \(640\times 640\) image boundaries. Predictions containing non-finite coordinates or scores are discarded, together with boxes whose width or height is below one pixel.
+
+\paragraph{Class-Specific Non-Maximum Suppression}
+Multiple proposals may describe the same component. To reduce duplicate detections, our implementation applies Torchvision's \texttt{batched\_nms} with an IoU threshold of:
+\[
+    \tau_{\mathrm{NMS}} = 0.5
+\]
+\noindent Within each class, NMS retains higher-scoring boxes and suppresses overlapping lower-scoring boxes. Predictions from different classes do not suppress one another.
+
+\noindent The remaining predictions are ranked by confidence, and at most 100 detections per image are retained.
+
+\paragraph{Final Outputs}
+For each image, the detector returns:
+\[
+    \texttt{boxes} \in \mathbb{R}^{D\times4}, \qquad
+    \texttt{scores} \in \mathbb{R}^{D}, \qquad
+    \texttt{labels} \in \left\{1,2,3\right\}^{D}
+\]
+\noindent where \(D\) is less than 100.
+
+\noindent Each bounding box uses corner coordinates:
+\[
+    \left(x_{1}, y_{1}, x_{2}, y_{2}\right)
+\]
+\noindent Labels 1, 2 and 3 represent LED, resistor and capacitor, respectively. The boxes remain in the letterboxed input coordinate system for evaluation against the transformed ground-truth annotations.
+
+\paragraph{Validation-Selected Operating Thresholds}
+Following the same selection rules as the YOLO counterpart, the final evaluation uses:
+\[
+    \tau_{\mathrm{det}} = 0.84, \qquad \tau_{\mathrm{count}} = 0.93
+\]
+\noindent The detection threshold maximizes validation micro-F1 at IoU \(0.5\). The counting threshold minimizes the sum of per-class validation count MAE. Both are selected over the grid \(0.05, 0.06, \ldots, 0.95\) and fixed before applying them to the test set.
+
+\noindent Detection diagnostics retain predictions with scores above \(0.84\), while component counting uses scores above \(0.93\). AP is calculated separately using the low-threshold predictions rather than either operating threshold.
+
+\subsubsection{Implementation Boundaries}
+\label{sec:frcnn-boundaries}
+
+\noindent Our custom Faster R-CNN explicitly defines the Feature Pyramid Network, anchor generator, Region Proposal Network head, anchor matching and sampling, bounding-box encoding and decoding, proposal selection, fully connected detection head, and proposal sampling. The overall training objective combines the four classification and regression losses described previously.
+
+\noindent The implementation also uses established library components. Torchvision provides the ResNet-50 architecture and ImageNet-pretrained weights, frozen batch normalisation, \texttt{MultiScaleRoIAlign}, IoU calculation, bounding-box clipping, small-box removal and non-maximum suppression. PyTorch provides the convolutional and fully connected layers, activation functions, loss functions and AdamW optimiser.
+
+\noindent Consequently, our detector is assembled from explicitly defined detection components rather than instantiated using Torchvision's complete Faster R-CNN constructor. However, RoIAlign interpolation and NMS are library operations and are not claimed as manual implementations.
+
+\noindent The custom detector uses an ImageNet-pretrained backbone, while its FPN, RPN and detection heads are randomly initialised. The separate COCO-pretrained comparison experiments use packaged detectors with pretrained detection components and newly initialised four-class output predictors. Their training procedure and measured results are presented separately in Section~\ref{sec:experiments}.
 
 \newpage
 
@@ -2499,6 +3076,109 @@ with Faster R-CNN, but these results do not establish it as the most efficient b
 \subsubsection{Faster R-CNN Models}
 \label{sec:fasterrcnn-pretrained-comparison}
 
+\noindent We compare our custom Faster R-CNN with two torchvision detectors: Faster R-CNN ResNet-50-FPN and Faster R-CNN MobileNetV3-Large-FPN. Our detector uses an ImageNet-pretrained ResNet-50 backbone, while the comparison models are initialised from COCO-pretrained detector weights. Their final classification and bounding-box prediction layers are replaced to accommodate background, LED, resistor and capacitor.
+
+\noindent The ResNet-50-FPN baseline provides a comparison using the same backbone family. MobileNetV3-Large-FPN provides a lighter alternative for examining the trade-off between detection performance, inference speed and model size.
+
+\paragraph{Comparison Setup}
+All three models use the same dataset split and letterboxed \(640\times 640\) inputs. They follow the same training augmentation policy, including mosaic, horizontal and vertical flips, rotation, scaling, translation, colour adjustments, blur and noise. Mosaic is applied with probability \(0.3\) during epochs 1--20 and disabled during epochs 21--30. The remaining augmentations continue throughout training. Validation and test images receive no random augmentation.
+
+\noindent Each pretrained baseline is fine-tuned for 30 epochs using AdamW and fixed hyperparameters selected from the earlier custom-model search. Our custom mosaic detector undergoes a 12-trial Bayesian search, with 30 epochs per trial. The selected checkpoints are from epoch 25 for our detector, epoch 28 for pretrained ResNet-50-FPN and epoch 19 for MobileNetV3-Large-FPN.
+
+\noindent Detection performance is compared on the same 40 validation images using the shared AP evaluation procedure. This supplementary validation comparison is separate from the final test evaluation. Inference latency is measured using the 50 test images without using their annotations.
+
+\paragraph{Overall and Per-Class Average Precision}
+The following table presents per-class AP@0.5, overall mAP@0.5 and mAP averaged across IoU thresholds from \(0.5\) to \(0.95\) in increments of \(0.05\).
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{l|ccc}
+        \textbf{Metric} & \begin{tabular}{@{}c@{}}\textbf{Our} \\ \textbf{Faster R-CNN}\end{tabular} & \begin{tabular}{@{}c@{}}\textbf{COCO} \\ \textbf{ResNet-50-FPN}\end{tabular} & \begin{tabular}{@{}c@{}}\textbf{COCO MobileNetV3-} \\ \textbf{Large-FPN}\end{tabular} \\
+        \hline
+        LED AP@0.5 & 0.9033 & 0.9023 & \textbf{0.9115} \\
+        Resistor AP@0.5 & 0.8964 & \textbf{0.9252} & 0.8065 \\
+        Capacitor AP@0.5 & \textbf{0.8475} & 0.7879 & 0.8067 \\
+        mAP@0.5 & \textbf{0.8824} & 0.8718 & 0.8416 \\
+        mAP@0.5:0.95 & 0.4479 & \textbf{0.5183} & 0.4036 \\
+    \end{tabular}
+    \caption{Overall and per-class average precision of the three Faster R-CNN models}
+    \label{tab:pretrained-frcnn-ap}
+\end{table}
+
+\noindent Our detector achieves the highest mAP@0.5 of \(0.8824\), exceeding pretrained ResNet-50-FPN by \(1.07\) percentage points and MobileNetV3-Large-FPN by \(4.08\) percentage points. However, each model achieves the highest AP@0.5 for a different component class. Our detector performs best for capacitors, pretrained ResNet-50-FPN for resistors, and MobileNetV3-Large-FPN for LEDs.
+
+\noindent The ordering changes when performance is averaged across stricter IoU thresholds. Pretrained ResNet-50-FPN achieves the highest mAP@0.5:0.95 of \(0.5183\), compared with \(0.4479\) for our detector and \(0.4036\) for MobileNetV3-Large-FPN. Thus, our detector's advantage at IoU \(0.5\) does not extend across the complete range of evaluated localisation thresholds.
+
+\paragraph{Precision, Recall and F1-Score}
+Precision, recall and F1-score are evaluated at IoU \(0.5\). Each model's operating confidence threshold is selected independently by maximising overall validation F1-score over thresholds from \(0.05\) to \(0.95\) in increments of \(0.01\). Overall scores pool true positives, false positives and false negatives across all three component classes.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{l|ccc}
+        \textbf{Metric} & \begin{tabular}{@{}c@{}}\textbf{Our} \\ \textbf{Faster R-CNN}\end{tabular} & \begin{tabular}{@{}c@{}}\textbf{COCO} \\ \textbf{ResNet-50-FPN}\end{tabular} & \begin{tabular}{@{}c@{}}\textbf{COCO MobileNetV3-} \\ \textbf{Large-FPN}\end{tabular} \\
+        \hline
+        Precision & 0.7867 & 0.8000 & \textbf{0.8852} \\
+        Recall & \textbf{0.8613} & 0.8467 & 0.7883 \\
+        F1-score & 0.8223 & 0.8227 & \textbf{0.8340} \\
+    \end{tabular}
+    \caption{Overall validation precision, recall and F1-score of the three Faster R-CNN models at IoU \(0.5\)}
+    \label{tab:pretrained-frcnn-prf}
+\end{table}
+
+\noindent Our detector achieves the highest recall but the lowest precision. At its selected operating threshold, it detects a larger proportion of annotated components while retaining more false-positive predictions. MobileNetV3-Large-FPN achieves the highest precision and F1-score, while our detector and pretrained ResNet-50-FPN achieve similar F1-scores.
+
+\noindent MobileNetV3-Large-FPN's higher F1-score despite its lower mAP@0.5 is not contradictory. F1-score measures performance at one selected operating threshold, whereas AP summarises the confidence-ranked precision--recall relationship.
+
+\paragraph{Inference Efficiency and Model Size}
+All three models are timed in the same session on an NVIDIA A100 80GB PCIe MIG 3g.40gb GPU. Inputs are \(640\times 640\) pixels, with batch size one, FP32 computation, evaluation mode enabled and gradients disabled. Automatic mixed precision and TF32 are disabled.
+
+\noindent Ten warmup forwards precede three complete passes over the 50 test images. GPU operations are synchronised before and after each timed forward pass. Timing includes the model forward pass and proposal and detection post-processing, while excluding image loading, preprocessing, input transfer and visualisation.
+
+\begin{table}[H]
+    \centering
+    \begin{tabular}{l|ccc}
+        \textbf{Metric} & \begin{tabular}{@{}c@{}}\textbf{Our} \\ \textbf{Faster R-CNN}\end{tabular} & \begin{tabular}{@{}c@{}}\textbf{COCO} \\ \textbf{ResNet-50-FPN}\end{tabular} & \begin{tabular}{@{}c@{}}\textbf{COCO MobileNetV3-} \\ \textbf{Large-FPN}\end{tabular} \\
+        \hline
+        Mean inference latency (ms) & 29.95 & 34.48 & \textbf{9.61} \\
+        Latency standard deviation (ms) & 0.64 & 0.28 & 0.46 \\
+        Serial processing rate (FPS) & 33.39 & 29.00 & \textbf{104.06} \\
+        Total parameters (millions) & 41.31 & 41.31 & \textbf{18.94} \\
+    \end{tabular}
+    \caption{Inference efficiency and model size of the three Faster R-CNN models}
+    \label{tab:pretrained-frcnn-efficiency}
+\end{table}
+
+\noindent Our detector has approximately \(13.15\%\) lower mean latency than pretrained ResNet-50-FPN under this benchmark. Although both contain approximately \(41.31\) million parameters, equal parameter counts do not imply identical computation or execution time.
+
+\noindent MobileNetV3-Large-FPN processes images approximately \(3.12\) times as fast as our detector and contains approximately \(54.15\%\) fewer parameters. It therefore provides the strongest efficiency results among the evaluated models, although its mAP scores are lower.
+
+\noindent These results demonstrate different accuracy--efficiency trade-offs. Our detector achieves the highest validation mAP@0.5, pretrained ResNet-50-FPN achieves the highest mAP@0.5:0.95, and MobileNetV3-Large-FPN achieves the fastest inference and highest validation F1-score. Since the models differ in architecture, initialisation and hyperparameter-search budgets, these findings describe performance under the chosen experimental settings rather than isolating the effect of pretraining alone.
+
+\newpage
+
+\paragraph{Precision--Recall Curves and Confusion Matrices}\mbox{}\par
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/11.png}
+    \caption{Validation precision--recall curves (top), confidence-threshold selection (middle), and confusion matrices (bottom) for the three Faster R-CNN models. Confusion-matrix rows represent ground-truth classes and columns represent predicted classes.}
+    \label{fig:val-curves-pretrained-frcnn}
+\end{figure}
+
+\noindent The figure presents validation precision--recall curves, confidence-threshold selection and confusion matrices for the three Faster R-CNN models.
+
+\noindent The precision--recall curves show that capacitor precision generally decreases as recall increases. This is consistent with capacitors having the lowest AP@0.5 for each model. The curves illustrate the trade-off between recovering more annotated components and retaining additional incorrect predictions.
+
+\newpage
+
+\noindent The selected confidence thresholds are \(0.87\) for our detector, \(0.95\) for pretrained ResNet-50-FPN and \(0.84\) for MobileNetV3-FPN. These thresholds maximise each model's validation micro F1-score over the evaluated range. Since their confidence distributions differ, a higher selected threshold does not necessarily indicate better detection performance.
+
+\noindent The confusion matrices show that most errors involve missed components or unmatched predictions rather than incorrect class assignments. Our detector has one matched LED classified as a capacitor, pretrained ResNet-50-FPN has two wrong-class matches, and MobileNetV3-FPN has one.
+
+\noindent Capacitor false alarms are particularly prominent: our detector produces 27 unmatched capacitor predictions, compared with 24 for pretrained ResNet-50-FPN and nine for MobileNetV3-FPN. However, MobileNetV3-FPN misses 12 capacitors, compared with six for our detector and ten for pretrained ResNet-50-FPN. This illustrates its more conservative detection behaviour, consistent with its higher precision and lower recall.
+
+\noindent These matrices use class-agnostic matching to identify wrong-class detections, whereas the reported precision, recall and F1-scores use same-class matching. Consequently, those operating metrics should not be reconstructed directly from the confusion-matrix diagonal.
+
 \newpage
 
 \subsection{Component Counting and Inventory Checking}
@@ -2661,6 +3341,61 @@ This example also shows that a relatively high confidence score does not guarant
 \newpage
 
 \section{Summary and Future Work}
+
+\subsection{Summary}
+\label{sec:summary}
+
+\noindent Both detectors passed every proposed target on the 50 held-out original photographs, so the targets no longer separate them. YOLO reached mAP@0.5 of \(0.9957\) and Faster R-CNN \(0.9894\), against a target of \(0.65\). Every per-class AP@0.5 was above \(0.97\), against targets of \(0.50\) (resistor), \(0.65\) (capacitor) and \(0.80\) (LED).
+
+\noindent We built a two-stage Faster R-CNN with FPN and a one-stage YOLOv8-style detector from explicitly defined components on a shared ImageNet-pretrained ResNet-50. Each was tuned with its own 12-trial Bayesian optimization on 650 images (560 training, 40 validation, 50 test).
+
+\noindent The differences lie in localization, error type and cost, not in detection. Faster R-CNN localized better, with mAP@0.5:0.95 of \(0.6375\) against \(0.5876\) and a higher value on every class. The largest gap was on resistors (\(0.5929\) against \(0.5241\)), and it found more of them (50 of 53 against 47 of 53). YOLO made fewer false detections (2 against 6) at the same overall recall (243 of 255 components). It also ran \(37\%\) faster (\(44.10\) against \(70.08\) ms on a T4) with \(25\%\) fewer parameters. This is consistent with our proposal's hypothesis that Faster R-CNN would handle small resistors better while YOLO stayed competitive on mAP@0.5 and was faster, although we have not yet shown that resistor size is the cause.
+
+\noindent Against fine-tuned pretrained YOLO models on the validation set, our detector (\(0.8572\) mAP@0.5) was within two points of YOLOv8s (\(0.8763\)) and ahead of YOLO11s (\(0.8525\)). It ran at about half their speed (\(23.45\) against \(49.84\) and \(50.97\) FPS) with \(2.8\times\) and \(3.3\times\) the parameters, mostly from the \(23.45\)M-parameter ResNet-50. The shared backbone served the comparison with Faster R-CNN but is not an efficient choice.
+
+\noindent Both detectors scored about 13 points higher on test than on validation (\(0.8572\) to \(0.9957\) for YOLO, \(0.8602\) to \(0.9894\) for Faster R-CNN), and YOLO's capacitor AP@0.5 rose from \(0.7501\) to \(1.0000\). The validation set includes 20 public images, whereas the test set is original photographs from our own sessions. Near-saturated test AP therefore shows the models work in our lab setting, not that they generalize, and with 50 images the \(0.6\)-point mAP@0.5 gap between the two models is not a meaningful difference.
+
+\noindent The larger limitation is the scale of the data. Our 650 images (560 for training) cover three component classes in a few environments, whereas detectors that work across arbitrary scenes are trained on far more. The COCO pretraining behind YOLOv8s and YOLO11s alone used well over 100,000 images. Component packages, colors, sizes, lighting, backgrounds, camera angles and occlusion vary much more across real labs and student kits than our data samples. This project is therefore a proof of concept on a narrow distribution, and is a far cry from the data a checker would need to work reliably in every scenario.
+
+\newpage
+
+\subsection{Future Work}
+\label{sec:future-work}
+
+\noindent Future Work to improve the component detection model:
+\begin{enumerate}
+    \item \textbf{Diversify the training dataset.} Our 560 training images come from 208 distinct photos, taken on a handful of surfaces, in a few rooms and with a small number of phones. A detector that works reliably across different labs, kits, lighting and cameras needs the conditions we under-sample: other component packages, sizes and colours (for example ceramic, film and tantalum capacitors, and 3~mm and 5~mm LEDs), wider lighting and background variety, denser and more occluded boards, and photographs from other labs and phones. The dataset can grow efficiently in rounds: the current models pre-label new photographs, annotators correct the boxes, and the validation-to-test gap is tracked after each round to confirm the new data actually improves generalisation.
+
+    \item \textbf{Build a test set that is genuinely independent of training.} No photo appears in two splits, but 35 of our 50 test photos were taken within two minutes of a training or validation photo, on the same mats and with similar layouts. This explains much of the near-perfect test AP. Future test photos should come from separate sessions, using rooms, surfaces, phones and circuit layouts that never appear in training. Component positions should also differ: for example, a held-out set in which resistors sit in parts of the frame they rarely occupy during training. A test set built this way shows whether the models recognise the components themselves rather than their familiar positions and surroundings.
+
+    \item \textbf{Fill the gaps in what the dataset covers.}
+    \begin{itemize}
+        \item \textbf{Truncation:} only \(1.4\%\) of training boxes touch the image edge, so add photos where components are partly cut off by the frame.
+        \item \textbf{Occlusion:} add photos where components overlap or are partly hidden by wires, fingers and other parts.
+        \item \textbf{Scale and viewpoint:} add more distant shots, since test components are already smaller than training components (median 41 px against \(61\)--\(71\) px), together with more side and oblique views.
+        \item \textbf{Hard negatives:} add images of populated boards that contain only non-target parts such as wires, diodes and ICs. Our current look-alike objects come mostly from ElectroCom61 floor scenes rather than breadboards.
+        \item \textbf{Class balance:} collect more resistor-heavy photos, since resistors have the fewest training boxes (212, against 437 for LEDs) and are also the smallest objects. This should be easier to add as another
+    \end{itemize}
+
+    \item \textbf{Make augmentation add variety instead of repetition.} Some of our saved copies apply similar transforms to the same photo several times, which adds little new information. Each copy of a photo should use a distinct transform, such as \(90^\circ\), \(180^\circ\) and \(270^\circ\) rotations or horizontal and vertical flips, so the copies teach different orientations (spatial-level augmentation, Lecture 5 p29). The copies should also be combined with random online augmentation, so every epoch sees new variations of lighting, blur and noise (pixel-level, p28). The Lecture 5 pitfalls still apply:
+    \begin{itemize}
+        \item keep \(90^\circ\) steps rather than large arbitrary rotations, which create loose boxes on thin resistors (p32);
+        \item use mosaic carefully, since small components can vanish while keeping their labels (p33);
+        \item avoid CutMix, which creates ambiguous occluded labels (p34).
+    \end{itemize}
+
+    \item \textbf{Evaluate harder, held-out data.} Report public and original validation scores separately, since the validation-to-test jump suggests the two behave differently, and keep a test set from labs, kits and phones absent from training. Use mAP@0.5:0.95 and count accuracy as the headline measures, because AP@0.5 is saturated, and add bootstrap confidence intervals and repeated training seeds, since each result comes from one selected run.
+
+    \item \textbf{Match post-processing across detectors.} Faster R-CNN used NMS at IoU \(0.5\) (Torchvision) and YOLO used \(0.7\) (our own implementation), so part of the precision and recall difference may come from NMS rather than architecture. Re-running both at the same IoU, and sweeping it, would measure false detections against suppressed neighbouring components.
+
+    \item \textbf{Diagnose YOLO's resistor misses.} YOLO missed 6 of 53 resistors, half of its 12 misses, although resistors are \(21\%\) of test instances. Inspect those six images and measure resistor box sizes against the \(32^{2}\,\mathrm{px}^{2}\) small-object threshold. If small boxes explain the misses, test a stride-4 detection level or a higher input resolution, judged by resistor recall.
+
+    \item \textbf{Reduce false detections.} On validation, our YOLO produced 15 unmatched capacitor predictions against 7 for YOLOv8s and 3 for YOLO11s, and on test Faster R-CNN made 6 false detections against YOLO's 2. Add hard-negative images (wires, breadboard holes, other components) and test per-class thresholds instead of one threshold per detector. Initializing the neck and head on a larger detection dataset would show whether pretraining closes the precision gap to YOLOv8s.
+
+    \item \textbf{Use a lighter backbone.} Our detector needs \(2.8\)--\(3.3\times\) the parameters of YOLOv8s and YOLO11s for similar validation mAP@0.5. Try ResNet-18 or MobileNetV3 in the same neck and head, and compare accuracy against latency.
+
+    \item \textbf{Close the from-scratch gap in Faster R-CNN.} It relies on Torchvision for \texttt{MultiScaleRoIAlign}, IoU, box clipping and NMS, whereas YOLO's IoU, CIoU and NMS are our own. Implement RoIAlign and NMS and verify them against Torchvision outputs, so both detectors share the same implementation boundary.
+\end{enumerate}
 
 \newpage
 

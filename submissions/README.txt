@@ -56,28 +56,31 @@ Results on the 50 original test images:
 
   Metric                       YOLO        Faster R-CNN
   --------------------------------------------------------
-  mAP@0.5                      0.9957      0.9894
-  mAP@0.5:0.95                 0.5876      0.6375
-  Precision                    0.9918      0.9759
-  Recall                       0.9529      0.9529
-  F1-score                     0.9720      0.9643
-  Exact inventory accuracy     74%         72%
-  Mean inference latency       44.10 ms    70.08 ms
-  Frames per second            22.68       14.27
+  mAP@0.5                      0.9957      0.9909
+  mAP@0.5:0.95                 0.5876      0.5247
+  Precision                    0.9918      0.9919
+  Recall                       0.9529      0.9569
+  F1-score                     0.9720      0.9741
+  Exact inventory accuracy     74%         76%
+  Mean inference latency       15.3 ms     29.95 ms
+  Frames per second            65.5        33.39
   Total parameters             30.89 M     41.31 M
 
 Taking a look at the table, we observe that both detectors exceed our proposed
-target of mAP@0.5 >= 0.65. YOLO achieves slightly higher mAP@0.5, along with
-faster inference and a smaller model. On the other hand, Faster R-CNN achieves
-higher mAP@0.5:0.95 for every class, indicating more accurately localised
-detections overall.
+target of mAP@0.5 >= 0.65. YOLO achieves slightly higher mAP@0.5 and higher
+mAP@0.5:0.95 for every class, indicating more accurately localised detections
+overall, along with faster inference and a smaller model. On the other hand,
+Faster R-CNN achieves marginally higher precision, recall, F1-score and
+inventory accuracy. However, this corresponds to only one additional correct
+detection and one additional correct inventory across the 50 test images.
 
-Most remaining errors are missed components or unmatched predictions, rather
-than confusion between the three classes. Further, both detectors produce at
-least one incorrect count in more than a quarter of the test images, showing
-that a high average precision alone does not establish reliable counting.
+Notably, neither detector assigns a matched detection to an incorrect class on
+the test set, hence the remaining errors are missed components or unmatched
+predictions. Further, both detectors produce at least one incorrect count in
+roughly a quarter of the test images, showing that a high average precision
+alone does not establish reliable counting.
 
-We also observe that validation mAP@0.5 is lower, at 0.8572 for YOLO and 0.8602
+We also observe that validation mAP@0.5 is lower, at 0.8572 for YOLO and 0.8824
 for Faster R-CNN, possibly since the validation set mixes publicly sourced and
 original images. Hence, the test scores should be interpreted in the context of
 this difference and the limited number of images in each partition.
@@ -86,11 +89,10 @@ Lastly, our YOLO achieves validation scores close to those of fine-tuned YOLOv8s
 and YOLO11s (mAP@0.5 of 0.8572, compared with 0.8763 and 0.8525 respectively),
 but requires substantially more parameters and inference time.
 
-Note: The table comes from a separate side-by-side evaluation, which applies the
-same AP calculation and T4 timing to both detectors. Consequently, the timings
-printed in the notebooks differ, and the COCO-style evaluator in
-FasterRCNN_Project.ipynb reports mAP values of 0.9893 and 0.6370 instead.
-Thresholds are selected on validation: 0.55 (YOLO) and 0.84 (Faster R-CNN) for
-precision, recall and F1-score, and 0.42 and 0.93 for inventory accuracy.
+Note: Both detectors use the same AP, matching and counting functions, with
+thresholds selected on validation: 0.55 (YOLO) and 0.87 (Faster R-CNN) for
+precision, recall and F1-score, and 0.42 and 0.90 for inventory accuracy. The
+latencies are measured on the same type of NVIDIA A100 GPU, but in separate
+sessions and with different timing procedures, so they are only indicative.
 
 Please refer to Report_Project_Group_01.pdf for the full details.
