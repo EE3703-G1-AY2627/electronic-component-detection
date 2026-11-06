@@ -1596,7 +1596,7 @@ detections and failure cases to illustrate the strengths and limitations of the 
 \noindent Each image is resized and padded to \(640 \times 640\) pixels using letterboxing, preserving its aspect ratio. The bounding-box coordinates are transformed accordingly. RGB pixel values are scaled to \([0,1]\), with ImageNet normalisation applied within the shared ResNet-50 backbone.
 
 \subsubsection{Training Augmentation}
-
+\label{sec:trainingaugmentation}
 \noindent Both detectors use augmentation only on the training set. The transformations introduce variation in lighting, orientation and component placement, helping the models learn from the limited dataset and accommodate differences between publicly sourced images and our original photographs.
 
 \noindent Both detectors apply augmentation only to the training set. Transformations are sampled each time an image is selected, allowing the models to encounter different versions of the training images across epochs. The original images remain unchanged, while validation and test images undergo only the standard preprocessing procedure.
@@ -1691,6 +1691,7 @@ ensuring that the window contains regions from all four images. The source image
 \noindent For the YOLO experiments, the random seed is set to 42 for Python, NumPy and PyTorch, and reset at the beginning of each optimisation trial. This provides a consistent starting point across trials, although nondeterministic GPU operations mean that repeated runs are not guaranteed to produce identical results.
 
 \subsubsection{Training Configuration}
+\label{sec:trainingconfig}
 
 \noindent Both detectors are tuned separately using Bayesian optimisation, with a training budget of 30 epochs per trial. Within each detector's search, the optimiser, batch size, dataset partitions and augmentation policy remain fixed, while the learning rate and weight decay are varied. The search procedure and selection of these hyperparameters are described in the following subsection.
 
@@ -1929,6 +1930,88 @@ tuning and model selection.
 
 \subsection{Training Behaviour}
 \label{sec:trainingbehaviour}
+
+\noindent This subsection examines the training behaviour of the
+selected trial for each detector over 30 epochs. We present the
+training-loss components alongside validation performance to assess
+how learning progresses and explain the selection of the final
+checkpoints. Since the detectors use different loss functions and
+weightings, their absolute training-loss values are not directly
+comparable.
+
+\subsubsection{Faster R-CNN}
+
+\noindent Figure~\ref{fig:fasterrcnntrain} shows the training losses and validation mAP@0.5 of the selected trial (trial 11 or the twelfth trial since the trial numbering is zero-indexed) for the \nameref{sec:fasterrcnn} architecture. 
+The four loss
+components correspond to classification and bounding-box regression
+in the Region Proposal Network (RPN) and the region-of-interest
+(RoI) detection head.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/fasterrcnntrain.png}
+    \caption{Training losses (left) and validation performance (right) of Faster R-CNN}
+    \label{fig:fasterrcnntrain}
+\end{figure}
+
+\noindent All four training losses decrease substantially during the
+initial epochs, followed by more gradual reductions. The RoI
+classification loss remains the largest component throughout the run,
+decreasing from approximately $0.56$ to $0.13$. The remaining losses
+also decline and become relatively stable towards the end of training.
+These trends indicate that the model progressively reduces its
+training objectives for classification and localisation.
+
+\noindent Validation mAP@0.5 increases from $0.4217$ at epoch 1 to
+$0.7765$ at epoch 4, demonstrating substantial improvement early in
+training. Subsequent gains are smaller and notably, we observe that it is accompanied by fluctuations,
+despite the generally decreasing training losses. This illustrates
+that a reduction in training loss does not necessarily produce an
+improvement in validation performance at every epoch.
+
+\noindent The highest validation mAP@0.5 of $0.8602$ is obtained at
+epoch 28, before decreasing to $0.7882$ at epoch 30. Consequently,
+we retain the checkpoint from epoch 28 of trial 11 rather than the
+final epoch, following the model-selection procedure described previously.
+
+\newpage
+
+\subsubsection{YOLOv8}
+
+\noindent For our \nameref{sec:yolov8}-style detector, the selected run is trial 2, which for this case, is the second trial as the trial numbering used is one-indexed. 
+The training behaviour of the selected run is displayed in Figure~\ref{fig:yolotrain}, where the left panel presents the bounding-box, classification and Distribution Focal Loss (DFL) components, 
+including their respective weights in the total loss. The right panel presents the validation mAP@0.5 in blue similar to Figure~\ref{fig:fasterrcnntrain} and additionally the mAP@0.5:0.95 in orange, evaluated 
+using the exponential moving average (EMA) model as mentioned in Section~\ref{sec:trainingconfig}.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.9\textwidth]{images/yolotrain.png}
+    \caption{Training losses (left) and validation performance (right) of YOLOv8}
+    \label{fig:yolotrain}
+\end{figure}
+
+\noindent All three loss components decrease rapidly during the initial
+epochs, followed by more gradual reductions. The classification loss
+continues to decrease towards the end of the run, while the bounding-box
+and DFL components become comparatively stable. The dashed line marks
+the disabling of mosaic augmentation from epoch 21, which is consistent with what was presented in Section~\ref{sec:trainingaugmentation}. 
+From Figure~\ref{fig:yolotrain}, we observe a slight reduction
+in all three losses during this transisition.
+
+\noindent From Figure~\ref{fig:yolotrain}, we observe that both validation metrics improve substantially during the
+early epochs before showing shallower gains. Further similar to \nameref{sec:fasterrcnn}, we observe fluctuations in the validation performance despite the generally decreasing training losses. which implies that a reduction in training loss does not necessarily produce an improvement in validation performance.
+Validation mAP@0.5:0.95 remains below mAP@0.5 throughout training,
+which is expected as it reflects the greater difficulty of satisfying stricter bounding-box
+overlap thresholds.
+
+\noindent The selected checkpoint, marked by the star on the right panel, is obtained at
+epoch 29 of trial 2, with validation mAP@0.5 of $0.8572$ and
+mAP@0.5:0.95 of $0.4701$. The checkpoint is selected using mAP@0.5,
+consistent with our primary optimisation objective. Towards the end
+of training, the validation curves show comparatively small changes,
+indicating reduced gains within the allocated 30-epoch budget.
+
+\newpage
 
 \subsection{Detection Performance and Efficiency}
 \label{sec:detectionresults}
