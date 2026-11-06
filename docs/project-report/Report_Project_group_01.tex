@@ -1699,7 +1699,11 @@ ensuring that the window contains regions from all four images. The source image
 
 \noindent Gradients are clipped to a maximum \(L_2\) norm of 10. Automatic mixed precision is used during training, with gradient scaling applied before backpropagation and the loss computed in single precision. Mosaic augmentation is applied with a probability of \(0.3\) and disabled during the final 10 epochs of each training run.
 
-\noindent An exponential moving average (EMA) of the YOLO model weights is maintained throughout training and used for validation. Within each trial, the EMA checkpoint achieving the highest validation mAP@0.5 is retained. For both detectors, the final configuration and checkpoint are selected using validation mAP@0.5, without using the test set.
+\noindent An exponential moving average (EMA) of the YOLO model weights is maintained throughout training and used for validation. Let \(\mathbf{w}_{u}\) denote the model weights after optimisation step \(u\). The EMA weights are updated as: 
+\[
+    \overline{\mathbf{w}}_{u} \gets d_{u}\overline{\mathbf{w}}_{u-1} + \left(1-d_{u}\right) \mathbf{w}_{u}, \qquad d_{u} = 0.9999\left(1-e^{-\frac{u}{2000}}\right)
+\]
+\noindent With \(\overline{\mathbf{w}}_{0} = \mathbf{w}_{0}\). Each update combines the previous EMA weights with the current training weights, smoothing fluctuations between optimisation steps. Within each trial, the EMA checkpoint achieving the highest validation mAP@0.5 is retained. For both detectors, the final configuration and checkpoint are selected using validation mAP@0.5, without using the test set.
 
 \subsubsection{Evaluation Protocol}
 
@@ -1981,7 +1985,7 @@ final epoch, following the model-selection procedure described previously.
 \noindent For our \nameref{sec:yolov8}-style detector, the selected run is trial 2, which for this case, is the second trial as the trial numbering used is one-indexed. 
 The training behaviour of the selected run is displayed in Figure~\ref{fig:yolotrain}, where the left panel presents the bounding-box, classification and Distribution Focal Loss (DFL) components, 
 including their respective weights in the total loss. The right panel presents the validation mAP@0.5 in blue similar to Figure~\ref{fig:fasterrcnntrain} and additionally the mAP@0.5:0.95 in orange, evaluated 
-using the exponential moving average (EMA) model as mentioned in Section~\ref{sec:trainingconfig}.
+using the EMA model detailed in Section~\ref{sec:trainingconfig}.
 
 \begin{figure}[h!]
     \centering
