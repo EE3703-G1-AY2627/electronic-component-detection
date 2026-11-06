@@ -711,6 +711,25 @@ Further, the adapted feature maps, \(R_{3}\), \(R_{4}\) and \(R_{5}\) as mention
 
 \newpage
 
+\noindent Figure~\ref{fig:feature-map-visualisation} shows
+visualisations of the backbone outputs \(C_3,C_4,C_5\) and
+the corresponding neck outputs \(P_3,P_4,P_5\) for an example
+image. For a \(640\times640\) input, the three spatial
+resolutions are \(80\times80\), \(40\times40\) and
+\(20\times20\), respectively. The neck preserves these
+output resolutions while combining features through the
+top-down and bottom-up paths, producing feature maps with
+128, 256 and 512 channels for the detection head.
+
+\begin{figure}[h!]
+    \centering
+    \includegraphics[width=0.90\textwidth]{images/feature-map-visualisation.png}
+    \caption{Feature map visualisation}
+    \label{fig:feature-map-visualisation}
+\end{figure}
+
+\newpage
+
 \subsubsection{Detection Head}
 \label{sec:yolov8head}
 
