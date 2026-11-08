@@ -1,0 +1,1619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Electronic Component Detection</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<style>
+  :root {
+    --bg: #F4F1EA;
+    --ink: #1C1C1C;
+    --body: #4A4A4A;
+    --quiet: #85837C;
+    --faint: #A7A49B;
+    --rule: #DEDAD0;
+    --accent: #2F5E8C;
+    --accent-tint: #DCE4EC;
+    --code-bg: #EBE7DE;
+    --code-hl: #D9E1E9;
+    --mono: "SF Mono", ui-monospace, Menlo, Consolas, "Liberation Mono", monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    background: #111111;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .katex { font-size: 1.05em; }
+  .katex-display { margin: 0; text-align: left; }
+  .katex-display > .katex { text-align: left; }
+
+  /* ---------- Deck mechanics: one 1920x1080 stage, scaled to the window ---------- */
+  .stage {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 1920px;
+    height: 1080px;
+    transform-origin: top left;
+    background: var(--bg);
+    overflow: hidden;
+  }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    background: var(--bg);
+    color: var(--ink);
+    display: none;
+  }
+  .slide.active { display: block; }
+
+  /* ---------- Roadmap: persistent bar along the bottom ---------- */
+  .roadmap {
+    position: absolute;
+    left: 96px;
+    right: 96px;
+    bottom: 0;
+    height: 88px;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    transition: opacity 0.3s ease;
+  }
+  .roadmap.hidden { opacity: 0; pointer-events: none; }
+
+  .rm-items { flex: 1; display: flex; position: relative; }
+
+  .rm-item {
+    flex: 1;
+    padding: 16px 32px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    cursor: pointer;
+  }
+  .rm-label { font-size: 20px; font-weight: 600; color: var(--faint); transition: color 0.4s ease; }
+  .rm-name { font-size: 18px; color: var(--faint); transition: color 0.4s ease; }
+  .rm-item.past .rm-label,
+  .rm-item.past .rm-name { color: var(--quiet); }
+  .rm-item.active .rm-label { color: var(--ink); }
+  .rm-item.active .rm-name { color: var(--body); }
+
+  .rm-indicator {
+    position: absolute;
+    top: -2px;
+    height: 3px;
+    background: var(--accent);
+    transition: left 0.6s cubic-bezier(0.65, 0, 0.35, 1), width 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .roadmap.no-anim .rm-indicator { transition: none; }
+
+  .rm-page {
+    width: 48px;
+    padding-top: 16px;
+    text-align: right;
+    font-size: 20px;
+    color: var(--quiet);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Static copies of the roadmap, one per slide, used only when printing to PDF */
+  .roadmap.print-copy { display: none; }
+  .roadmap.print-copy .rm-item.active { box-shadow: inset 0 3px 0 var(--accent); }
+
+  /* ---------- Shared slide title ---------- */
+  .slide-title {
+    font-size: 52px;
+    font-weight: 600;
+    letter-spacing: -1px;
+    line-height: 1.1;
+  }
+
+  /* ---------- Generic content slide ---------- */
+  .basic {
+    height: 992px;
+    padding: 88px 96px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+  .placeholder {
+    flex: 1;
+    border: 1px dashed var(--faint);
+    border-radius: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    color: var(--quiet);
+  }
+
+  /* ---------- Title slide ---------- */
+  .cover {
+    height: 100%;
+    padding: 120px 96px 104px;
+    display: flex;
+    flex-direction: column;
+  }
+  .cover .course { font-size: 22px; color: var(--quiet); }
+  .cover h1 {
+    margin-top: auto;
+    font-size: 96px;
+    font-weight: 600;
+    letter-spacing: -2.5px;
+    line-height: 1.02;
+  }
+  .cover .subtitle { margin-top: 24px; font-size: 32px; color: var(--body); }
+  .cover .team {
+    margin-top: auto;
+    padding-top: 28px;
+    border-top: 1px solid var(--rule);
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 32px;
+    font-size: 22px;
+    color: var(--body);
+  }
+
+  /* ---------- Architecture slide ---------- */
+  .arch {
+    height: 992px;
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 96px;
+    padding: 40px 96px 16px 48px;
+  }
+  .arch figure { display: flex; flex-direction: column; gap: 8px; }
+  .arch figure img { height: 900px; width: auto; display: block; }
+  .arch figcaption { font-size: 18px; color: var(--quiet); padding-left: 8px; }
+
+  .arch .text { display: flex; flex-direction: column; padding: 48px 0 24px; }
+  .arch .slide-title { margin-bottom: 44px; }
+
+  .part {
+    padding: 28px 0;
+    border-top: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .part:last-child { border-bottom: 1px solid var(--rule); }
+  .part h2 { font-size: 30px; font-weight: 600; letter-spacing: -0.3px; }
+  .part h2 .role { font-weight: 400; color: var(--quiet); margin-left: 12px; }
+  .part p { font-size: 24px; line-height: 1.45; color: var(--body); }
+  .part .eq { font-size: 25px; color: var(--ink); }
+
+  .levels { border-collapse: collapse; font-size: 24px; color: var(--ink); }
+  .levels td { padding: 3px 48px 3px 0; }
+
+  /* ---------- Reusable building blocks: overview, then one block per click ---------- */
+  .bb {
+    position: relative;
+    height: 992px;
+    padding: 64px 96px 0;
+  }
+  .bb-layer {
+    position: absolute;
+    top: 176px;
+    left: 96px;
+    right: 96px;
+    bottom: 40px;
+    transition: opacity 0.45s ease;
+  }
+
+  /* Step 0: the three blocks, listed */
+  .bb-overview { opacity: 1; display: flex; flex-direction: column; }
+  .slide[data-step]:not([data-step="0"]) .bb-overview { opacity: 0; pointer-events: none; }
+
+  .bb-overview .lead { font-size: 26px; color: var(--body); }
+  .bb-cols {
+    margin-top: auto;
+    margin-bottom: auto;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .bb-col {
+    padding: 8px 56px 8px;
+    border-left: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+  }
+  .bb-col:first-child { padding-left: 0; border-left: none; }
+  .bb-col .name { font-size: 72px; font-weight: 600; letter-spacing: -2px; line-height: 1.05; }
+  .bb-col .what { margin-top: 16px; font-size: 26px; color: var(--body); }
+  .bb-col .from { margin-top: 56px; font-size: 22px; color: var(--quiet); }
+
+  /* Steps 1-3: index on the left, explanation under it, code on the right */
+  .bb-detail {
+    opacity: 0;
+    pointer-events: none;
+    display: grid;
+    grid-template-columns: 600px 1fr;
+    gap: 72px;
+  }
+  .slide[data-step]:not([data-step="0"]) .bb-detail { opacity: 1; pointer-events: auto; }
+
+  .bb-rail { display: flex; flex-direction: column; gap: 44px; }
+
+  .bb-index { position: relative; padding-left: 28px; }
+  .bb-index .item {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: -0.5px;
+    color: var(--faint);
+    transition: color 0.4s ease;
+  }
+  .bb-ind {
+    position: absolute;
+    left: 0;
+    top: 10px;
+    width: 3px;
+    height: 36px;
+    background: var(--accent);
+    transition: transform 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+  }
+  .slide[data-step="1"] .bb-index .item[data-k="1"],
+  .slide[data-step="2"] .bb-index .item[data-k="2"],
+  .slide[data-step="3"] .bb-index .item[data-k="3"] { color: var(--ink); }
+  .slide[data-step="2"] .bb-ind { transform: translateY(56px); }
+  .slide[data-step="3"] .bb-ind { transform: translateY(112px); }
+
+  .bb-stack { position: relative; flex: 1; }
+  .bb-panel {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    opacity: 0;
+    transition: opacity 0.35s ease;
+  }
+  .slide[data-step="1"] .bb-panel[data-k="1"],
+  .slide[data-step="2"] .bb-panel[data-k="2"],
+  .slide[data-step="3"] .bb-panel[data-k="3"] { opacity: 1; transition-delay: 0.1s; }
+
+  .explain { display: flex; flex-direction: column; gap: 22px; padding-left: 28px; }
+  .explain .eq { font-size: 25px; color: var(--ink); }
+  .explain p { font-size: 24px; line-height: 1.45; color: var(--body); }
+  .explain .note { padding-top: 18px; border-top: 1px solid var(--rule); }
+  .explain code { font-family: var(--mono); font-size: 0.9em; color: var(--ink); }
+
+  /* Which APIs each block relies on */
+  .uses {
+    display: grid;
+    grid-template-columns: 112px 1fr;
+    row-gap: 10px;
+    align-items: baseline;
+    padding-bottom: 20px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .uses .label { font-size: 20px; color: var(--quiet); }
+  .uses .apis { display: flex; flex-wrap: wrap; gap: 8px; font-size: 22px; color: var(--body); }
+  .uses .apis code {
+    font-family: var(--mono);
+    font-size: 20px;
+    color: var(--ink);
+    background: var(--code-bg);
+    border-radius: 4px;
+    padding: 2px 8px;
+  }
+  .uses .apis.ours { color: var(--accent); }
+  .uses .apis.ours code { color: var(--accent); background: var(--accent-tint); }
+
+  /* ---------- Backbone adaptation slide ---------- */
+  .adapt {
+    height: 992px;
+    padding: 72px 96px 40px;
+    display: flex;
+    flex-direction: column;
+  }
+  .adapt .lead { margin-top: 16px; font-size: 26px; color: var(--body); }
+
+  .adapt-grid {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: 1fr 72px 1fr 72px 1fr 72px 1fr;
+    align-items: center;
+    row-gap: 20px;
+  }
+  .adapt-grid .head {
+    align-self: end;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--rule);
+    font-size: 20px;
+    color: var(--quiet);
+  }
+  .adapt-grid .head.gap { border-bottom: 1px solid var(--rule); align-self: stretch; }
+  .adapt-grid .head.ours { color: var(--accent); }
+  .adapt-grid .cell { display: flex; flex-direction: column; gap: 6px; font-size: 28px; padding: 12px 0; }
+  .adapt-grid .cell .sub { font-size: 22px; color: var(--quiet); }
+  .adapt-grid .cell.ours {
+    padding: 12px 24px;
+    border-radius: 6px;
+    background: var(--accent-tint);
+    color: var(--accent);
+  }
+  .adapt-grid .cell.ours .sub { color: var(--accent); opacity: 0.8; }
+  .adapt-grid .cell.target { color: var(--quiet); }
+  .adapt-grid .op { text-align: center; font-size: 28px; color: var(--faint); }
+
+  /* Bottom region: the note (step 0) is replaced by the code (step 1) */
+  .adapt-region { position: relative; flex: 1; margin-top: 36px; }
+  .adapt .foot,
+  .adapt-code {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    transition: opacity 0.4s ease, transform 0.4s ease;
+  }
+  .adapt .foot {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 24px;
+    border-top: 1px solid var(--rule);
+  }
+  .adapt .foot p { font-size: 24px; line-height: 1.45; color: var(--body); }
+  .adapt .foot .eq { font-size: 26px; color: var(--ink); }
+
+  .adapt-code {
+    opacity: 0;
+    transform: translateY(12px);
+    pointer-events: none;
+    display: grid;
+    grid-template-columns: 640px 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+  .slide[data-step="1"] .adapt .foot { opacity: 0; }
+  .slide[data-step="1"] .adapt-code { opacity: 1; transform: none; pointer-events: auto; }
+  pre.code .c { color: var(--quiet); }
+
+  /* ---------- Generic build steps: data-show="2" (only step 2), "1-2", or "1+" ---------- */
+  [data-show] { opacity: 0; pointer-events: none; transition: opacity 0.45s ease; }
+  [data-show].on { opacity: 1; pointer-events: auto; }
+
+  /* ---------- Feature-fusion neck slide ---------- */
+  .nk { position: relative; height: 992px; padding: 64px 96px 0; }
+  .nk-layer { position: absolute; top: 176px; left: 96px; right: 96px; bottom: 40px; }
+
+  .nk-main { display: grid; grid-template-columns: 1000px 1fr; gap: 88px; }
+
+  .nk-diagram { position: relative; width: 1000px; height: 640px; }
+  .nk-diagram svg { position: absolute; inset: 0; overflow: visible; }
+
+  .edge {
+    fill: none;
+    stroke: var(--faint);
+    stroke-width: 2;
+    marker-end: url(#arr-grey);
+    transition: stroke 0.4s ease, opacity 0.45s ease;
+  }
+  .slide[data-step="1"] .edge.td,
+  .slide[data-step="2"] .edge.bu { stroke: var(--accent); marker-end: url(#arr-accent); }
+
+  .node {
+    position: absolute;
+    width: 230px;
+    height: 92px;
+    border: 1px solid var(--faint);
+    border-radius: 6px;
+    background: #FAF8F3;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 0 20px;
+    gap: 2px;
+    transition: border-color 0.4s ease, opacity 0.45s ease;
+  }
+  .node .nm { font-size: 28px; color: var(--ink); transition: color 0.4s ease; }
+  .node .dim { font-size: 20px; color: var(--quiet); }
+  .node.out { border: 2px solid var(--ink); }
+  .slide[data-step="1"] .node.td,
+  .slide[data-step="2"] .node.bu { border-color: var(--accent); }
+  .slide[data-step="1"] .node.td .nm,
+  .slide[data-step="2"] .node.bu .nm { color: var(--accent); }
+
+  .edge-label { position: absolute; font-size: 26px; color: var(--quiet); transition: color 0.4s ease, opacity 0.45s ease; }
+  .slide[data-step="1"] .edge-label.td,
+  .slide[data-step="2"] .edge-label.bu { color: var(--accent); }
+
+  .col-cap { position: absolute; top: 612px; width: 230px; font-size: 20px; color: var(--quiet); }
+
+  .nk-legend {
+    margin-top: 28px;
+    display: flex;
+    gap: 40px;
+    font-size: 22px;
+    color: var(--quiet);
+  }
+
+  .nk-explain { position: relative; }
+  .nk-explain .explain { position: absolute; top: 0; left: 0; right: 0; padding-left: 0; }
+  .explain h2 { font-size: 30px; font-weight: 600; letter-spacing: -0.3px; }
+
+  /* Code steps */
+  .nk-code { display: grid; gap: 56px; align-items: start; }
+  .nk-code.init { grid-template-columns: 900px 1fr; }
+  .nk-code.fwd { grid-template-columns: 1200px 1fr; }
+  .nk-side { display: flex; flex-direction: column; gap: 28px; padding-top: 34px; }
+  .nk-side p { font-size: 24px; line-height: 1.45; color: var(--body); }
+  .chan { border-collapse: collapse; font-size: 22px; color: var(--ink); }
+  .chan th { text-align: left; font-weight: 400; font-size: 20px; color: var(--quiet); padding: 0 28px 10px 0; border-bottom: 1px solid var(--rule); }
+  .chan td { padding: 10px 28px 10px 0; border-bottom: 1px solid var(--rule); }
+  .chan td code { font-family: var(--mono); font-size: 19px; }
+
+  /* ---------- Detection head slide ---------- */
+  .hd .edge { marker-end: url(#hd-arr-grey); }
+  .hd .node.lib { border-style: dashed; }
+  .hd .node .nm.mono { font-family: var(--mono); font-size: 21px; }
+  .hd .row-cap { position: absolute; font-size: 20px; color: var(--quiet); transition: color 0.4s ease; }
+
+  .slide[data-step="1"] .hd .node.bx, .slide[data-step="2"] .hd .node.bx,
+  .slide[data-step="3"] .hd .node.cl, .slide[data-step="4"] .hd .node.fin { border-color: var(--accent); }
+  .slide[data-step="1"] .hd .node.bx .nm, .slide[data-step="2"] .hd .node.bx .nm,
+  .slide[data-step="3"] .hd .node.cl .nm, .slide[data-step="4"] .hd .node.fin .nm { color: var(--accent); }
+  .slide[data-step="1"] .hd .edge.bx, .slide[data-step="2"] .hd .edge.bx,
+  .slide[data-step="3"] .hd .edge.cl { stroke: var(--accent); marker-end: url(#hd-arr-accent); }
+  .slide[data-step="1"] .hd .row-cap.bx, .slide[data-step="2"] .hd .row-cap.bx,
+  .slide[data-step="3"] .hd .row-cap.cl { color: var(--accent); }
+
+  /* Anchor-point sketch (box branch, step 2) */
+  .anchor-fig { position: relative; width: 440px; height: 250px; }
+  .anchor-fig svg { position: absolute; inset: 0; }
+  .anchor-fig .lbl { position: absolute; font-size: 22px; color: var(--accent); }
+  .anchor-fig .lbl.q { color: var(--quiet); }
+
+  /* ---------- Summary slides (training, inference) ---------- */
+  .sum {
+    height: 992px;
+    padding: 72px 96px 40px;
+    display: flex;
+    flex-direction: column;
+  }
+  .sum .lead { margin-top: 16px; font-size: 26px; color: var(--body); }
+  .sum-sec { display: flex; flex-direction: column; gap: 24px; }
+  .sum-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--rule);
+  }
+  .sum-head h2 { font-size: 30px; font-weight: 600; letter-spacing: -0.3px; }
+  .uses.inline {
+    grid-template-columns: auto auto auto auto;
+    column-gap: 14px;
+    align-items: center;
+    padding-bottom: 0;
+    border-bottom: none;
+  }
+  .uses.inline .label { padding-left: 20px; }
+  .uses.inline .label:first-child { padding-left: 0; }
+
+  .sum-cols { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .sum-cols.three { grid-template-columns: repeat(3, 1fr); }
+  .sum-col {
+    padding: 4px 36px;
+    border-left: 1px solid var(--rule);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sum-col:first-child { padding-left: 0; border-left: none; }
+  .sum-col:last-child { padding-right: 0; }
+  .sum-col h3 { font-size: 26px; font-weight: 600; }
+  .sum-col .eq { font-size: 25px; color: var(--ink); }
+  .sum-col p { font-size: 24px; line-height: 1.4; color: var(--body); }
+  .sum .big-eq { font-size: 32px; color: var(--ink); }
+
+  .nms-fig { margin-top: 8px; }
+
+  /* Training slide: assignment (step 0) is replaced by the loss (step 1) */
+  .sum-stack { position: relative; flex: 1; margin-top: 44px; }
+  .sum-stack > .sum-sec { position: absolute; top: 0; left: 0; right: 0; }
+
+  .loss-top { display: flex; align-items: center; justify-content: space-between; gap: 48px; }
+  .loss-top .defs { font-size: 22px; color: var(--quiet); text-align: right; }
+  .loss-row {
+    display: grid;
+    grid-template-columns: 180px 1fr 400px;
+    gap: 32px;
+    align-items: center;
+    padding: 22px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .loss-row .sym { font-size: 32px; color: var(--ink); }
+  .loss-row .sym .what { display: block; margin-top: 4px; font-size: 20px; color: var(--quiet); }
+  .loss-row .eqs { display: flex; flex-direction: column; gap: 12px; font-size: 25px; color: var(--ink); }
+  .loss-row .why { font-size: 22px; line-height: 1.4; color: var(--body); }
+
+  /* Bounding-box overlap slide */
+  .ov-lbl { position: absolute; font-size: 26px; color: var(--ink); }
+  .ov-lbl.accent { color: var(--accent); }
+  .ov-lbl.quiet { color: var(--quiet); }
+
+  .nk-code.hinit { grid-template-columns: 1120px 1fr; }
+  .nk-code.hfwd { grid-template-columns: 1220px 1fr; }
+  .nk-side h2 { font-size: 26px; font-weight: 600; }
+
+  .code-wrap { display: flex; flex-direction: column; gap: 10px; }
+  .code-wrap .file { font-family: var(--mono); font-size: 18px; color: var(--quiet); }
+  pre.code {
+    font-family: var(--mono);
+    font-size: 20px;
+    line-height: 1.32;
+    color: #3A3A3A;
+    background: var(--code-bg);
+    border-radius: 6px;
+    padding: 24px 32px;
+    white-space: pre;
+    overflow: hidden;
+  }
+  pre.code .k { color: var(--ink); font-weight: 600; }
+  pre.code .fn { color: var(--ink); font-weight: 600; }
+  pre.code .s { color: var(--quiet); }
+  pre.code .hl {
+    display: block;
+    margin: 0 -32px;
+    padding: 0 32px;
+    background: var(--code-hl);
+  }
+
+  /* ---------- Print / Save as PDF: one page per slide and per build step ---------- */
+  @page { size: 1920px 1080px; margin: 0; }
+  @media print {
+    html, body { overflow: visible; background: var(--bg); height: auto; }
+    .stage { position: static; transform: none !important; width: auto; height: auto; overflow: visible; }
+    .slide {
+      display: block !important;
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      break-after: page;
+    }
+    .stage > .roadmap { display: none; }
+    .roadmap.print-copy { display: flex; }
+    * { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+
+<!-- ===================== Title ===================== -->
+<section class="slide">
+  <div class="cover">
+    <p class="course">EE3703 · Project Group 01</p>
+    <h1>Electronic Component Detection</h1>
+    <p class="subtitle">A comparison of Faster R-CNN and YOLO</p>
+    <div class="team">
+      <span>Asher Tan Shih</span>
+      <span>Liu Jiaquan</span>
+      <span>Choy Wayne</span>
+      <span>Saiful Imran</span>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: Problem & dataset (placeholder) ===================== -->
+<section class="slide" data-part="dataset">
+  <div class="basic">
+    <h1 class="slide-title">Problem and Dataset</h1>
+    <div class="placeholder">Placeholder · Asher Tan Shih</div>
+  </div>
+</section>
+
+<!-- ===================== Part: Faster R-CNN (placeholder) ===================== -->
+<section class="slide" data-part="frcnn">
+  <div class="basic">
+    <h1 class="slide-title">Faster R-CNN</h1>
+    <div class="placeholder">Placeholder · Liu Jiaquan</div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Understanding the Architecture ===================== -->
+<section class="slide" data-part="yolo">
+  <div class="arch">
+    <figure>
+      <img src="assets/yolov8-architecture.jpg" alt="YOLOv8 architecture diagram showing the backbone, the feature-fusion layers and the detection blocks">
+      <figcaption>YOLOv8 architecture, RangeKing (2023)</figcaption>
+    </figure>
+
+    <div class="text">
+      <h1 class="slide-title">Understanding the Architecture</h1>
+
+      <div class="part">
+        <h2>Backbone \(\mathcal{B}\)<span class="role">feature extraction</span></h2>
+        <p class="eq">\((C_3, C_4, C_5)=\mathcal{B}(\mathbf{x}),\quad \mathbf{x}\in\mathbb{R}^{640\times640\times3}\)</p>
+        <table class="levels">
+          <tr><td>\(C_3\in\mathbb{R}^{80\times80\times128}\)</td><td>\(s_3 = 8\)</td></tr>
+          <tr><td>\(C_4\in\mathbb{R}^{40\times40\times256}\)</td><td>\(s_4 = 16\)</td></tr>
+          <tr><td>\(C_5\in\mathbb{R}^{20\times20\times512}\)</td><td>\(s_5 = 32\)</td></tr>
+        </table>
+        <p>Finer maps keep positions and boundaries; coarser maps capture complex visual patterns.</p>
+      </div>
+
+      <div class="part">
+        <h2>Neck \(\mathcal{N}\)<span class="role">feature fusion</span></h2>
+        <p class="eq">\((P_3, P_4, P_5)=\mathcal{N}(C_3, C_4, C_5),\quad \operatorname{shape}(P_i)=\operatorname{shape}(C_i)\)</p>
+        <p>Same shapes, but contents refined across levels.</p>
+      </div>
+
+      <div class="part">
+        <h2>Detection head \(\mathcal{H}\)<span class="role">boxes and classes</span></h2>
+        <p class="eq">\(\widehat{Y}=\mathcal{H}(P_3, P_4, P_5)\)</p>
+        <p>One candidate per location: \(80^{2}+40^{2}+20^{2}=8{,}400\) predictions.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Reusable Building Blocks (3 click steps) ===================== -->
+<section class="slide" data-part="yolo" data-steps="3">
+  <div class="bb">
+    <h1 class="slide-title">Reusable Building Blocks</h1>
+
+    <!-- Step 0: overview -->
+    <div class="bb-layer bb-overview">
+      <p class="lead">Used across the detector for channel adaptation, feature extraction and feature fusion.</p>
+      <div class="bb-cols">
+        <div class="bb-col">
+          <span class="name">Conv</span>
+          <span class="what">Convolution, normalisation, activation</span>
+          <span class="from">PyTorch nn.Conv2d, nn.BatchNorm2d, nn.SiLU</span>
+        </div>
+        <div class="bb-col">
+          <span class="name">Bottleneck</span>
+          <span class="what">Two convolutions, optional shortcut</span>
+          <span class="from">Our Conv</span>
+        </div>
+        <div class="bb-col">
+          <span class="name">C2f</span>
+          <span class="what">Split, refine, concatenate</span>
+          <span class="from">Our Conv and Bottleneck; PyTorch nn.ModuleList, torch.cat</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Steps 1-3: one block at a time -->
+    <div class="bb-layer bb-detail">
+      <div class="bb-rail">
+        <div class="bb-index">
+          <div class="bb-ind"></div>
+          <div class="item" data-k="1">Conv</div>
+          <div class="item" data-k="2">Bottleneck</div>
+          <div class="item" data-k="3">C2f</div>
+        </div>
+
+        <div class="bb-stack">
+          <div class="bb-panel explain" data-k="1">
+            <div class="uses">
+              <span class="label">PyTorch</span>
+              <span class="apis"><code>nn.Conv2d</code><code>nn.BatchNorm2d</code><code>nn.SiLU</code></span>
+              <span class="label">Ours</span>
+              <span class="apis ours">The composition of the three</span>
+            </div>
+            <p class="eq">\(\mathbf{y}=\operatorname{SiLU}\big(\operatorname{BN}(\operatorname{Conv2d}(\mathbf{x}))\big)\)</p>
+            <p class="eq">\(\operatorname{SiLU}(x)=x\cdot\sigma(x)=\dfrac{x}{1+e^{-x}}\)</p>
+            <p>SiLU lets gradients through for negative inputs, easing the dying ReLU problem.</p>
+            <p class="note"><code>bias=False</code>: the batch normalisation that follows already has a learnable shift.</p>
+            <p>Padding \(\lfloor k/2\rfloor\) keeps \(H\times W\) at stride 1 and halves it at stride 2.</p>
+          </div>
+
+          <div class="bb-panel explain" data-k="2">
+            <div class="uses">
+              <span class="label">PyTorch</span>
+              <span class="apis">No layers used directly</span>
+              <span class="label">Ours</span>
+              <span class="apis ours"><code>Conv</code>, shortcut addition</span>
+            </div>
+            <p>Two \(3\times3\) Conv blocks, stride 1, padding 1.</p>
+            <p class="eq">\(F(\mathbf{x})=\operatorname{Conv}_2\big(\operatorname{Conv}_1(\mathbf{x})\big),\quad \mathbf{x}\in\mathbb{R}^{H\times W\times c}\)</p>
+            <p class="eq">\(\mathbf{y}=\begin{cases}\mathbf{x}+F(\mathbf{x}), & \text{with shortcut}\\ F(\mathbf{x}), & \text{otherwise}\end{cases}\)</p>
+            <p>Shape is unchanged, so the input can be added back: a direct path for information and gradients.</p>
+            <p class="note">In our neck the shortcut is disabled, as in the standard YOLOv8 neck: \(\mathbf{y}=F(\mathbf{x})\).</p>
+          </div>
+
+          <div class="bb-panel explain" data-k="3">
+            <div class="uses">
+              <span class="label">PyTorch</span>
+              <span class="apis"><code>nn.ModuleList</code><code>Tensor.chunk</code><code>torch.cat</code></span>
+              <span class="label">Ours</span>
+              <span class="apis ours"><code>Conv</code><code>Bottleneck</code></span>
+            </div>
+            <p>Project, split, refine through Bottlenecks, concatenate, project.</p>
+            <div class="eq">\[\begin{aligned}
+              h &= \lfloor c_{\text{out}}/2\rfloor\\
+              (\mathbf{z}_0,\mathbf{z}_1) &= \operatorname{Split}\big(\operatorname{Conv}_{\text{in}}(c_{\text{in}},\,2h,\,\mathbf{x})\big)\\
+              \mathbf{v}_j &= \operatorname{Bottleneck}_j(\mathbf{v}_{j-1}),\quad \mathbf{v}_0=\mathbf{z}_1\\
+              \mathbf{y} &= \operatorname{Conv}_{\text{out}}\big((n+2)h,\,c_{\text{out}},\,[\mathbf{z}_0,\mathbf{z}_1,\mathbf{v}_1,\dots,\mathbf{v}_n]\big)
+            \end{aligned}\]</div>
+            <p>Concatenation gives \((n+2)h\) channels; the spatial size is preserved.</p>
+            <p class="note">Used in the neck’s top-down and bottom-up paths, with \(n=1\).</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="bb-stack">
+        <div class="bb-panel code-wrap" data-k="1">
+          <span class="file">src/yolo/conv.py</span>
+<pre class="code"><span class="k">class</span> <span class="fn">Conv</span>(nn.Module):
+    <span class="k">def</span> <span class="fn">__init__</span>(<span class="s">self</span>, in_channels: int, out_channels: int,
+                 kernel_size: int = 1, stride: int = 1):
+        super().__init__()
+
+        <span class="s">self</span>.conv = nn.Conv2d(
+            in_channels,
+            out_channels,
+            kernel_size=kernel_size,
+            stride=stride,
+<span class="hl">            padding=kernel_size // 2,</span><span class="hl">            bias=<span class="k">False</span></span>        )
+        <span class="s">self</span>.bn = nn.BatchNorm2d(out_channels)
+        <span class="s">self</span>.act = nn.SiLU()
+
+    <span class="k">def</span> <span class="fn">forward</span>(<span class="s">self</span>, x: torch.Tensor) -&gt; torch.Tensor:
+<span class="hl">        <span class="k">return</span> <span class="s">self</span>.act(<span class="s">self</span>.bn(<span class="s">self</span>.conv(x)))</span></pre>
+        </div>
+
+        <div class="bb-panel code-wrap" data-k="2">
+          <span class="file">src/yolo/bottleneck.py</span>
+<pre class="code"><span class="k">class</span> <span class="fn">Bottleneck</span>(nn.Module):
+    <span class="k">def</span> <span class="fn">__init__</span>(<span class="s">self</span>, channels: int, shortcut: bool = <span class="k">True</span>):
+        super().__init__()
+        <span class="s">self</span>.conv1 = Conv(channels, channels, kernel_size=3, stride=1)
+        <span class="s">self</span>.conv2 = Conv(channels, channels, kernel_size=3, stride=1)
+        <span class="s">self</span>.shortcut = shortcut
+
+    <span class="k">def</span> <span class="fn">forward</span>(<span class="s">self</span>, x: torch.Tensor) -&gt; torch.Tensor:
+        out = <span class="s">self</span>.conv2(<span class="s">self</span>.conv1(x))
+<span class="hl">        <span class="k">return</span> x + out <span class="k">if</span> <span class="s">self</span>.shortcut <span class="k">else</span> out</span></pre>
+        </div>
+
+        <div class="bb-panel code-wrap" data-k="3">
+          <span class="file">src/yolo/c2f.py</span>
+<pre class="code"><span class="k">class</span> <span class="fn">C2f</span>(nn.Module):
+    <span class="k">def</span> <span class="fn">__init__</span>(<span class="s">self</span>, in_channels: int, out_channels: int,
+                 num_bottlenecks: int = 1, shortcut: bool = <span class="k">False</span>):
+        super().__init__()
+<span class="hl">        <span class="s">self</span>.hidden_channels = out_channels // 2</span>
+        <span class="s">self</span>.conv_in = Conv(
+            in_channels=in_channels,
+            out_channels=2*<span class="s">self</span>.hidden_channels,
+            kernel_size=1
+        )
+        <span class="s">self</span>.bottlenecks = nn.ModuleList(
+            Bottleneck(channels=<span class="s">self</span>.hidden_channels, shortcut=shortcut)
+            <span class="k">for</span> _ <span class="k">in</span> range(num_bottlenecks)
+        )
+        <span class="s">self</span>.conv_out = Conv(
+            in_channels=(2 + num_bottlenecks) * <span class="s">self</span>.hidden_channels,
+            out_channels=out_channels,
+            kernel_size=1
+        )
+
+    <span class="k">def</span> <span class="fn">forward</span>(<span class="s">self</span>, x: torch.Tensor) -&gt; torch.Tensor:
+<span class="hl">        outputs = list(<span class="s">self</span>.conv_in(x).chunk(2, dim=1))</span><span class="hl">        <span class="k">for</span> bottleneck <span class="k">in</span> <span class="s">self</span>.bottlenecks:</span><span class="hl">            outputs.append(bottleneck(outputs[-1]))</span><span class="hl">        <span class="k">return</span> <span class="s">self</span>.conv_out(torch.cat(outputs, dim=1))</span></pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Backbone Adaptation ===================== -->
+<section class="slide" data-part="yolo" data-steps="1">
+  <div class="adapt">
+    <h1 class="slide-title">Backbone Adaptation</h1>
+    <p class="lead">ResNet-50 gives the same resolutions as the YOLOv8s backbone, but more channels.</p>
+
+    <div class="adapt-grid">
+      <span class="head">ResNet-50, ImageNet-pretrained</span>
+      <span class="head gap"></span>
+      <span class="head ours">Our \(1\times1\) Conv blocks</span>
+      <span class="head gap"></span>
+      <span class="head">Adapted maps, to the neck</span>
+      <span class="head gap"></span>
+      <span class="head">YOLOv8s backbone</span>
+
+      <div class="cell">\(C_3\in\mathbb{R}^{80\times80\times512}\)<span class="sub">\(s_3=8\)</span></div>
+      <span class="op">\(\longrightarrow\)</span>
+      <div class="cell ours">\(\operatorname{Conv}_3\)<span class="sub">\(512\to128\)</span></div>
+      <span class="op">\(\longrightarrow\)</span>
+      <div class="cell">\(R_3\in\mathbb{R}^{80\times80\times128}\)</div>
+      <span class="op">\(=\)</span>
+      <div class="cell target">\(C_3\in\mathbb{R}^{80\times80\times128}\)</div>
+
+      <div class="cell">\(C_4\in\mathbb{R}^{40\times40\times1024}\)<span class="sub">\(s_4=16\)</span></div>
+      <span class="op">\(\longrightarrow\)</span>
+      <div class="cell ours">\(\operatorname{Conv}_4\)<span class="sub">\(1024\to256\)</span></div>
+      <span class="op">\(\longrightarrow\)</span>
+      <div class="cell">\(R_4\in\mathbb{R}^{40\times40\times256}\)</div>
+      <span class="op">\(=\)</span>
+      <div class="cell target">\(C_4\in\mathbb{R}^{40\times40\times256}\)</div>
+
+      <div class="cell">\(C_5\in\mathbb{R}^{20\times20\times2048}\)<span class="sub">\(s_5=32\)</span></div>
+      <span class="op">\(\longrightarrow\)</span>
+      <div class="cell ours">\(\operatorname{Conv}_5\)<span class="sub">\(2048\to512\)</span></div>
+      <span class="op">\(\longrightarrow\)</span>
+      <div class="cell">\(R_5\in\mathbb{R}^{20\times20\times512}\)</div>
+      <span class="op">\(=\)</span>
+      <div class="cell target">\(C_5\in\mathbb{R}^{20\times20\times512}\)</div>
+    </div>
+
+    <div class="adapt-region">
+      <!-- Step 0: the idea -->
+      <div class="foot">
+        <p class="eq">\(R_i=\operatorname{Conv}_i\big(c_{\text{in}},\,c_{\text{out}},\,C_i\big),\quad i\in\{3,4,5\}\)</p>
+        <p>Each is our Conv block with a \(1\times1\) kernel and stride 1: spatial size is unchanged, only the channel count drops. They sit at the start of the neck, so everything after them follows YOLOv8s.</p>
+      </div>
+
+      <!-- Step 1: the code behind it -->
+      <div class="adapt-code">
+        <div class="code-wrap">
+          <span class="file">src/yolo/model.py · forward, \(C_2\) is discarded</span>
+<pre class="code">_, c3, c4, c5 = <span class="s">self</span>.backbone(images)
+features = <span class="s">self</span>.neck(c3, c4, c5)</pre>
+        </div>
+        <div class="code-wrap">
+          <span class="file">src/yolo/neck.py · __init__, then forward</span>
+<pre class="code">c3, c4, c5 = channels                                      <span class="c"># (128, 256, 512)</span>
+<span class="hl"><span class="s">self</span>.reduce_c3 = Conv(in_channels[0], c3, kernel_size=1)   <span class="c"># 512  → 128</span></span><span class="hl"><span class="s">self</span>.reduce_c4 = Conv(in_channels[1], c4, kernel_size=1)   <span class="c"># 1024 → 256</span></span><span class="hl"><span class="s">self</span>.reduce_c5 = Conv(in_channels[2], c5, kernel_size=1)   <span class="c"># 2048 → 512</span></span>
+p3 = <span class="s">self</span>.reduce_c3(c3)
+p4 = <span class="s">self</span>.reduce_c4(c4)
+p5 = <span class="s">self</span>.reduce_c5(c5)</pre>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Feature-Fusion Neck (4 click steps) ===================== -->
+<section class="slide" data-part="yolo" data-steps="4">
+  <div class="nk">
+    <h1 class="slide-title">Feature-Fusion Neck</h1>
+
+    <!-- Steps 0-2: diagram and explanation -->
+    <div class="nk-layer nk-main" data-show="0-2">
+      <div>
+        <div class="nk-diagram">
+          <svg viewBox="0 0 1000 640" width="1000" height="640" aria-label="PAN-FPN neck: a top-down path from R5 to P3 and a bottom-up path from P3 to P5">
+            <defs>
+              <marker id="arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#A7A49B"/>
+              </marker>
+              <marker id="arr-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#2F5E8C"/>
+              </marker>
+            </defs>
+            <!-- Top-down: R5 -> T4, R4 -> T4, T4 -> P3, R3 -> P3 -->
+            <path class="edge td" data-show="1+" d="M230,112 C330,112 500,170 500,268"/>
+            <path class="edge td" data-show="1+" d="M230,320 L379,320"/>
+            <path class="edge td" data-show="1+" d="M500,366 L500,498"/>
+            <path class="edge td" data-show="1+" d="M230,550 L379,550"/>
+            <!-- Bottom-up: P3 -> P4, T4 -> P4, P4 -> P5, R5 -> P5 -->
+            <path class="edge bu" data-show="2+" d="M615,550 C730,550 885,500 885,372"/>
+            <path class="edge bu" data-show="2+" d="M615,320 L764,320"/>
+            <path class="edge bu" data-show="2+" d="M885,274 L885,142"/>
+            <path class="edge bu" data-show="2+" d="M230,72 L764,72"/>
+          </svg>
+
+          <!-- Inputs -->
+          <div class="node" style="left:0;top:44px"><span class="nm">\(R_5\)</span><span class="dim">\(20\times20\times512\)</span></div>
+          <div class="node" style="left:0;top:274px"><span class="nm">\(R_4\)</span><span class="dim">\(40\times40\times256\)</span></div>
+          <div class="node" style="left:0;top:504px"><span class="nm">\(R_3\)</span><span class="dim">\(80\times80\times128\)</span></div>
+
+          <!-- Top-down -->
+          <div class="node td" data-show="1+" style="left:385px;top:274px"><span class="nm">\(T_4\)</span><span class="dim">\(40\times40\times256\)</span></div>
+          <div class="node td out" data-show="1+" style="left:385px;top:504px"><span class="nm">\(P_3\)</span><span class="dim">\(80\times80\times128\)</span></div>
+
+          <!-- Bottom-up -->
+          <div class="node bu out" data-show="2+" style="left:770px;top:274px"><span class="nm">\(P_4\)</span><span class="dim">\(40\times40\times256\)</span></div>
+          <div class="node bu out" data-show="2+" style="left:770px;top:44px"><span class="nm">\(P_5\)</span><span class="dim">\(20\times20\times512\)</span></div>
+
+          <!-- Operation labels on the edges -->
+          <span class="edge-label td" data-show="1+" style="left:392px;top:146px">\(\uparrow\)</span>
+          <span class="edge-label td" data-show="1+" style="left:514px;top:414px">\(\uparrow\)</span>
+          <span class="edge-label bu" data-show="2+" style="left:742px;top:470px">\(\downarrow_3\)</span>
+          <span class="edge-label bu" data-show="2+" style="left:900px;top:186px">\(\downarrow_4\)</span>
+
+          <span class="col-cap" style="left:0">Adapted inputs</span>
+          <span class="col-cap" data-show="1+" style="left:385px">Top-down</span>
+          <span class="col-cap" data-show="2+" style="left:770px">Bottom-up</span>
+        </div>
+
+        <div class="nk-legend">
+          <span>\(\uparrow\) upsample \(\times 2\)</span>
+          <span>\(\downarrow\) Conv \(3\times3\), stride 2</span>
+          <span>Arrows meeting: concatenate, then C2f</span>
+        </div>
+      </div>
+
+      <div class="nk-explain">
+        <div class="explain" data-show="0">
+          <h2>Two paths over three scales</h2>
+          <p>Input: the adapted maps \(R_3, R_4, R_5\) from the backbone.</p>
+          <p class="note">Top-down carries information from the coarsest map \(R_5\) towards the finest, \(R_3\).</p>
+          <p>Bottom-up carries the fused information back from \(P_3\) towards the coarser maps.</p>
+          <p class="note">Fine spatial detail supports localisation; semantic information supports recognising the component class.</p>
+        </div>
+
+        <div class="explain" data-show="1">
+          <h2>Top-down</h2>
+          <div class="uses">
+            <span class="label">PyTorch</span>
+            <span class="apis"><code>nn.Upsample</code><code>torch.cat</code></span>
+            <span class="label">Ours</span>
+            <span class="apis ours"><code>C2f</code></span>
+          </div>
+          <p class="eq">\(\uparrow\!\begin{bmatrix}a&amp;b\\c&amp;d\end{bmatrix}=\begin{bmatrix}a&amp;a&amp;b&amp;b\\a&amp;a&amp;b&amp;b\\c&amp;c&amp;d&amp;d\\c&amp;c&amp;d&amp;d\end{bmatrix}\)</p>
+          <p class="eq">\([\uparrow(R_5),\,R_4]\in\mathbb{R}^{40\times40\times768}\)</p>
+          <p class="eq">\(T_4=\operatorname{C2f}\big([\uparrow(R_5),R_4],\,256\big)\in\mathbb{R}^{40\times40\times256}\)</p>
+          <p class="eq">\(P_3=\operatorname{C2f}\big([\uparrow(T_4),R_3],\,128\big)\in\mathbb{R}^{80\times80\times128}\)</p>
+        </div>
+
+        <div class="explain" data-show="2">
+          <h2>Bottom-up</h2>
+          <div class="uses">
+            <span class="label">PyTorch</span>
+            <span class="apis"><code>torch.cat</code></span>
+            <span class="label">Ours</span>
+            <span class="apis ours"><code>Conv</code><code>C2f</code></span>
+          </div>
+          <p class="eq">\(\downarrow_3(P_3)=\operatorname{Conv}_{\downarrow,3}(128,128,P_3)\in\mathbb{R}^{40\times40\times128}\)</p>
+          <p class="eq">\(P_4=\operatorname{C2f}\big([\downarrow_3(P_3),T_4],\,256\big)\in\mathbb{R}^{40\times40\times256}\)</p>
+          <p class="eq">\(P_5=\operatorname{C2f}\big([\downarrow_4(P_4),R_5],\,512\big)\in\mathbb{R}^{20\times20\times512}\)</p>
+          <p class="note">\(3\times3\) kernel, stride 2, padding \(\lfloor 3/2\rfloor=1\): halves \(H\times W\), keeps the channels.</p>
+          <p>Every C2f in the neck has one Bottleneck, shortcut disabled.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 3: __init__ -->
+    <div class="nk-layer nk-code init" data-show="3">
+      <div class="code-wrap">
+        <span class="file">src/yolo/neck.py · PANFPN.__init__</span>
+<pre class="code"><span class="k">class</span> <span class="fn">PANFPN</span>(nn.Module):
+    <span class="k">def</span> <span class="fn">__init__</span>(
+        <span class="s">self</span>,
+        in_channels: tuple[int, int, int] = (512, 1024, 2048),
+        channels: tuple[int, int, int] = (128, 256, 512),
+        num_bottlenecks: int = 1
+    ):
+        super().__init__()
+        c3, c4, c5 = channels
+
+        <span class="s">self</span>.reduce_c3 = Conv(in_channels[0], c3, kernel_size=1)
+        <span class="s">self</span>.reduce_c4 = Conv(in_channels[1], c4, kernel_size=1)
+        <span class="s">self</span>.reduce_c5 = Conv(in_channels[2], c5, kernel_size=1)
+
+        <span class="s">self</span>.upsample = nn.Upsample(scale_factor=2, mode="nearest")
+
+<span class="hl">        <span class="s">self</span>.top_down_p4 = C2f(c5 + c4, c4, num_bottlenecks)</span><span class="hl">        <span class="s">self</span>.top_down_p3 = C2f(c4 + c3, c3, num_bottlenecks)</span>
+        <span class="s">self</span>.downsample_p3 = Conv(c3, c3, kernel_size=3, stride=2)
+<span class="hl">        <span class="s">self</span>.bottom_up_p4 = C2f(c3 + c4, c4, num_bottlenecks)</span>
+        <span class="s">self</span>.downsample_p4 = Conv(c4, c4, kernel_size=3, stride=2)
+<span class="hl">        <span class="s">self</span>.bottom_up_p5 = C2f(c4 + c5, c5, num_bottlenecks)</span></pre>
+      </div>
+
+      <div class="nk-side">
+        <div class="uses">
+          <span class="label">PyTorch</span>
+          <span class="apis"><code>nn.Upsample</code></span>
+          <span class="label">Ours</span>
+          <span class="apis ours"><code>Conv</code><code>C2f</code></span>
+        </div>
+        <table class="chan">
+          <tr><th>C2f block</th><th>Input channels</th><th>Output</th></tr>
+          <tr><td><code>top_down_p4</code></td><td>\(512+256=768\)</td><td>\(256\)</td></tr>
+          <tr><td><code>top_down_p3</code></td><td>\(256+128=384\)</td><td>\(128\)</td></tr>
+          <tr><td><code>bottom_up_p4</code></td><td>\(128+256=384\)</td><td>\(256\)</td></tr>
+          <tr><td><code>bottom_up_p5</code></td><td>\(256+512=768\)</td><td>\(512\)</td></tr>
+        </table>
+        <p>Each C2f takes the two concatenated maps, so its input channels are their sum.</p>
+      </div>
+    </div>
+
+    <!-- Step 4: forward -->
+    <div class="nk-layer nk-code fwd" data-show="4">
+      <div class="code-wrap">
+        <span class="file">src/yolo/neck.py · PANFPN.forward</span>
+<pre class="code"><span class="k">def</span> <span class="fn">forward</span>(
+    <span class="s">self</span>,
+    c3: torch.Tensor,
+    c4: torch.Tensor,
+    c5: torch.Tensor
+) -&gt; tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    <span class="c"># 1. Channel reduction: R3, R4, R5 (variables named p3, p4, p5 here)</span>
+    p3 = <span class="s">self</span>.reduce_c3(c3)
+    p4 = <span class="s">self</span>.reduce_c4(c4)
+    p5 = <span class="s">self</span>.reduce_c5(c5)
+
+    <span class="c"># 2. Top-down path: T4 = C2f([up(R5), R4]), P3 = C2f([up(T4), R3])</span>
+<span class="hl">    top_down_p4 = <span class="s">self</span>.top_down_p4(torch.cat([<span class="s">self</span>.upsample(p5), p4], dim=1))</span><span class="hl">    out_p3 = <span class="s">self</span>.top_down_p3(torch.cat([<span class="s">self</span>.upsample(top_down_p4), p3], dim=1))</span>
+    <span class="c"># 3. Bottom-up path: P4 = C2f([down(P3), T4]), P5 = C2f([down(P4), R5])</span>
+<span class="hl">    out_p4 = <span class="s">self</span>.bottom_up_p4(torch.cat([<span class="s">self</span>.downsample_p3(out_p3), top_down_p4], dim=1))</span><span class="hl">    out_p5 = <span class="s">self</span>.bottom_up_p5(torch.cat([<span class="s">self</span>.downsample_p4(out_p4), p5], dim=1))</span>
+    <span class="k">return</span> out_p3, out_p4, out_p5</pre>
+      </div>
+
+      <div class="nk-side">
+        <div class="uses">
+          <span class="label">PyTorch</span>
+          <span class="apis"><code>torch.cat</code></span>
+          <span class="label">Ours</span>
+          <span class="apis ours">every layer called here</span>
+        </div>
+        <p><code style="font-family: var(--mono); font-size: 0.9em; color: var(--ink);">dim=1</code> is the channel dimension, so each concatenation stacks channels.</p>
+        <p>Returns \(P_3, P_4, P_5\) to the detection head.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Detection Head (6 click steps) ===================== -->
+<section class="slide" data-part="yolo" data-steps="6">
+  <div class="nk hd">
+    <h1 class="slide-title">Detection Head</h1>
+
+    <!-- Steps 0-4: branch diagram and explanation -->
+    <div class="nk-layer nk-main" data-show="0-4">
+      <div>
+        <div class="nk-diagram" style="height:520px">
+          <svg viewBox="0 0 1000 520" width="1000" height="520" aria-label="Detection head: from P_i, a regression branch and a classification branch, each two Conv blocks and a 1x1 Conv2d">
+            <defs>
+              <marker id="hd-arr-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#A7A49B"/>
+              </marker>
+              <marker id="hd-arr-accent" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+                <path d="M0,0 L10,5 L0,10 z" fill="#2F5E8C"/>
+              </marker>
+            </defs>
+            <!-- Regression branch -->
+            <path class="edge bx" d="M150,250 C182,250 176,120 204,120"/>
+            <path class="edge bx" d="M370,120 L404,120"/>
+            <path class="edge bx" d="M570,120 L604,120"/>
+            <path class="edge bx" d="M770,120 L804,120"/>
+            <!-- Classification branch -->
+            <path class="edge cl" d="M150,270 C182,270 176,400 204,400"/>
+            <path class="edge cl" d="M370,400 L404,400"/>
+            <path class="edge cl" d="M570,400 L604,400"/>
+            <path class="edge cl" d="M770,400 L804,400"/>
+          </svg>
+
+          <div class="node" style="left:0;top:214px;width:150px"><span class="nm">\(P_i\)</span><span class="dim">\(H_i\times W_i\times c_i\)</span></div>
+
+          <span class="row-cap bx" style="left:210px;top:38px">Regression</span>
+          <div class="node bx" style="left:210px;top:74px;width:160px"><span class="nm">Conv</span><span class="dim">\(3\times3\), 64</span></div>
+          <div class="node bx" style="left:410px;top:74px;width:160px"><span class="nm">Conv</span><span class="dim">\(3\times3\), 64</span></div>
+          <div class="node bx lib" style="left:610px;top:74px;width:160px"><span class="nm mono">nn.Conv2d</span><span class="dim">\(1\times1\), 64</span></div>
+          <div class="node bx fin" style="left:810px;top:74px;width:190px"><span class="nm">\(Z_i\)</span><span class="dim">\(H_i\times W_i\times 64\)</span></div>
+
+          <span class="row-cap cl" style="left:210px;top:318px">Classification</span>
+          <div class="node cl" style="left:210px;top:354px;width:160px"><span class="nm">Conv</span><span class="dim">\(3\times3\), 128</span></div>
+          <div class="node cl" style="left:410px;top:354px;width:160px"><span class="nm">Conv</span><span class="dim">\(3\times3\), 128</span></div>
+          <div class="node cl lib" style="left:610px;top:354px;width:160px"><span class="nm mono">nn.Conv2d</span><span class="dim">\(1\times1\), 3</span></div>
+          <div class="node cl fin" style="left:810px;top:354px;width:190px"><span class="nm">\(Q_i\)</span><span class="dim">\(H_i\times W_i\times 3\)</span></div>
+        </div>
+
+        <div class="nk-legend">
+          <span>One pair of branches per level, \(i\in\{3,4,5\}\)</span>
+          <span>Dashed: plain PyTorch layer, no BN or SiLU</span>
+        </div>
+      </div>
+
+      <div class="nk-explain">
+        <div class="explain" data-show="0">
+          <h2>Two branches per level</h2>
+          <div class="uses">
+            <span class="label">PyTorch</span>
+            <span class="apis"><code>nn.Conv2d</code><code>nn.Sequential</code><code>nn.ModuleList</code></span>
+            <span class="label">Ours</span>
+            <span class="apis ours"><code>Conv</code></span>
+          </div>
+          <p>For each \(P_i\): a bounding-box regression branch and a classification branch, each with its own parameters.</p>
+          <p class="note">Two Conv blocks extract features; the final \(1\times1\) <code>nn.Conv2d</code> has no batch normalisation or SiLU, so it outputs raw logits.</p>
+        </div>
+
+        <div class="explain" data-show="1">
+          <h2>Regression: distance bins</h2>
+          <p class="eq">\(4K=4(16)=64\) logits per location</p>
+          <p class="eq">\(\mathbf{z}=\big[\,\mathbf{z}_l,\ \mathbf{z}_t,\ \mathbf{z}_r,\ \mathbf{z}_b\,\big],\quad \mathbf{z}_E\in\mathbb{R}^{16}\)</p>
+          <p class="eq">\(p_{E,k}=\dfrac{e^{z_{E,k}}}{\sum_{j=0}^{15}e^{z_{E,j}}}\)</p>
+          <p class="eq">\(\boxed{\hat{d}_E=\sum_{k=0}^{15}k\cdot p_{E,k}},\quad E\in\{l,t,r,b\}\)</p>
+          <p class="note">Each edge’s distance is the expected value of a softmax over 16 bins, in grid units.</p>
+        </div>
+
+        <div class="explain" data-show="2">
+          <h2>Regression: distances to a box</h2>
+          <div class="anchor-fig">
+            <svg viewBox="0 0 440 250" width="440" height="250" aria-label="Anchor point inside a predicted box, with distances to the left, top, right and bottom edges">
+              <rect x="40" y="30" width="340" height="190" fill="none" stroke="#2F5E8C" stroke-width="2"/>
+              <rect x="135" y="98" width="40" height="40" fill="#DCE4EC" stroke="#A7A49B" stroke-width="1"/>
+              <line x1="155" y1="118" x2="44" y2="118" stroke="#2F5E8C" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <line x1="155" y1="118" x2="376" y2="118" stroke="#2F5E8C" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <line x1="155" y1="118" x2="155" y2="34" stroke="#2F5E8C" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <line x1="155" y1="118" x2="155" y2="216" stroke="#2F5E8C" stroke-width="1.5" stroke-dasharray="5 4"/>
+              <circle cx="155" cy="118" r="5" fill="#1C1C1C"/>
+            </svg>
+            <span class="lbl" style="left:78px;top:84px">\(\hat d_l\)</span>
+            <span class="lbl" style="left:262px;top:84px">\(\hat d_r\)</span>
+            <span class="lbl" style="left:164px;top:44px">\(\hat d_t\)</span>
+            <span class="lbl" style="left:164px;top:160px">\(\hat d_b\)</span>
+            <span class="lbl q" style="left:182px;top:122px">\(\mathbf{a}\)</span>
+            <span class="lbl q" style="left:40px;top:0">\((\hat x_1,\hat y_1)\)</span>
+            <span class="lbl q" style="left:300px;top:224px">\((\hat x_2,\hat y_2)\)</span>
+          </div>
+          <p class="eq">\(\mathbf{a}=\begin{bmatrix}0.5+v\\0.5+u\end{bmatrix}\) for the cell at row \(u\), column \(v\)</p>
+          <p class="eq">\(\boxed{\begin{bmatrix}\hat x_1\\\hat y_1\\\hat x_2\\\hat y_2\end{bmatrix}=s_i\begin{bmatrix}a_x-\hat d_l\\a_y-\hat d_t\\a_x+\hat d_r\\a_y+\hat d_b\end{bmatrix}}\)</p>
+        </div>
+
+        <div class="explain" data-show="3">
+          <h2>Classification</h2>
+          <p class="eq">\(\mathbf{q}=\big[\,q_{\text{LED}},\ q_{\text{Resistor}},\ q_{\text{Capacitor}}\,\big]^{\top}\in\mathbb{R}^{3}\)</p>
+          <p class="eq">\(\boxed{p_c=\sigma(q_c)=\dfrac{1}{1+e^{-q_c}}}\)</p>
+          <p>Sigmoid on each logit independently, not softmax: the scores need not sum to 1, so a background location can score low on all three.</p>
+          <p class="note">No background class and no objectness branch: the class scores are used directly to filter candidates.</p>
+        </div>
+
+        <div class="explain" data-show="4">
+          <h2>Combining the levels</h2>
+          <p>Flatten each level’s \(H_i\times W_i\) grid into rows:</p>
+          <p class="eq">\(\widetilde{Z}_i\in\mathbb{R}^{H_iW_i\times64},\qquad \widetilde{Q}_i\in\mathbb{R}^{H_iW_i\times3}\)</p>
+          <p>Then stack \(P_3, P_4, P_5\) in order:</p>
+          <p class="eq">\(Z=\begin{bmatrix}\widetilde{Z}_3\\\widetilde{Z}_4\\\widetilde{Z}_5\end{bmatrix}\in\mathbb{R}^{8400\times64}\)</p>
+          <p class="eq">\(Q=\begin{bmatrix}\widetilde{Q}_3\\\widetilde{Q}_4\\\widetilde{Q}_5\end{bmatrix}\in\mathbb{R}^{8400\times3}\)</p>
+          <p class="eq">\(N=6400+1600+400=8400\)</p>
+          <p class="note">Row \(j\) of \(Z\) and row \(j\) of \(Q\) belong to the same anchor point.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Step 5: building the branches -->
+    <div class="nk-layer nk-code hinit" data-show="5">
+      <div class="code-wrap">
+        <span class="file">src/yolo/head.py · DecoupledHead.__init__ (excerpt)</span>
+<pre class="code"><span class="c"># Hidden widths of the two branches, using YOLOv8's formulas: box = 64, class = 128.</span>
+box_channels = max(16, in_channels[0] // 4, 4 * reg_max)
+cls_channels = max(in_channels[0], min(num_classes, 100))
+
+<span class="c"># Box branch for each level: Conv 3x3 -&gt; Conv 3x3 -&gt; plain 1x1 Conv2d.</span>
+<span class="c"># Output: 4 edges x 16 bins = 64 distribution logits per anchor point.</span>
+<span class="s">self</span>.box_branches = nn.ModuleList(
+    nn.Sequential(
+        Conv(channels, box_channels, kernel_size=3),
+        Conv(box_channels, box_channels, kernel_size=3),
+<span class="hl">        nn.Conv2d(box_channels, 4 * reg_max, kernel_size=1)</span>    )
+    <span class="k">for</span> channels <span class="k">in</span> in_channels
+)
+
+<span class="c"># Class branch for each level: same structure, outputs one logit per class.</span>
+<span class="s">self</span>.cls_branches = nn.ModuleList(
+    nn.Sequential(
+        Conv(channels, cls_channels, kernel_size=3),
+        Conv(cls_channels, cls_channels, kernel_size=3),
+<span class="hl">        nn.Conv2d(cls_channels, num_classes, kernel_size=1)</span>    )
+    <span class="k">for</span> channels <span class="k">in</span> in_channels
+)</pre>
+      </div>
+
+      <div class="nk-side">
+        <div class="uses">
+          <span class="label">PyTorch</span>
+          <span class="apis"><code>nn.ModuleList</code><code>nn.Sequential</code><code>nn.Conv2d</code></span>
+          <span class="label">Ours</span>
+          <span class="apis ours"><code>Conv</code></span>
+        </div>
+        <h2>Bias initialisation</h2>
+        <p class="eq">Regression: \(b=1\ \Rightarrow\ p_{E,k}\approx\tfrac{1}{16},\ \hat d_E\approx 7.5\)</p>
+        <p class="eq">Classification: \(b_{\text{cls},i}=\ln\!\left(\dfrac{5}{n_c\,(640/s_i)^2}\right)\)</p>
+        <p class="note" style="padding-top:18px;border-top:1px solid var(--rule)">The classification bias is transcribed from Ultralytics’ <code style="font-family: var(--mono); font-size: 0.9em; color: var(--ink);">Detect.bias_init</code>.</p>
+      </div>
+    </div>
+
+    <!-- Step 6: forward -->
+    <div class="nk-layer nk-code hfwd" data-show="6">
+      <div class="code-wrap">
+        <span class="file">src/yolo/head.py · DecoupledHead.forward</span>
+<pre class="code"><span class="k">def</span> <span class="fn">forward</span>(<span class="s">self</span>, features: tuple[torch.Tensor, ...]) -&gt; tuple[torch.Tensor, torch.Tensor]:
+    box_outputs = []
+    cls_outputs = []
+    <span class="k">for</span> feature, box_branch, cls_branch <span class="k">in</span> zip(features, <span class="s">self</span>.box_branches, <span class="s">self</span>.cls_branches):
+        <span class="c"># flatten(2) joins the H and W dimensions: (B, C, H, W) -&gt; (B, C, H*W).</span>
+        box_outputs.append(box_branch(feature).flatten(2))
+        cls_outputs.append(cls_branch(feature).flatten(2))
+
+    <span class="c"># Join the 3 levels (80*80 + 40*40 + 20*20 = 8400 anchor points),</span>
+    <span class="c"># then move the channels last: (B, C, 8400) -&gt; (B, 8400, C).</span>
+<span class="hl">    box_distributions = torch.cat(box_outputs, dim=2).permute(0, 2, 1)</span><span class="hl">    cls_logits = torch.cat(cls_outputs, dim=2).permute(0, 2, 1)</span>    <span class="k">return</span> box_distributions, cls_logits</pre>
+      </div>
+
+      <div class="nk-side">
+        <div class="uses">
+          <span class="label">PyTorch</span>
+          <span class="apis"><code>flatten</code><code>torch.cat</code><code>permute</code></span>
+          <span class="label">Ours</span>
+          <span class="apis ours">the branches</span>
+        </div>
+        <p><code style="font-family: var(--mono); font-size: 0.9em; color: var(--ink);">box_distributions</code></p>
+        <p class="eq" style="font-size:25px;color:var(--ink)">\(\in\mathbb{R}^{B\times8400\times64}\)</p>
+        <p><code style="font-family: var(--mono); font-size: 0.9em; color: var(--ink);">cls_logits</code></p>
+        <p class="eq" style="font-size:25px;color:var(--ink)">\(\in\mathbb{R}^{B\times8400\times3}\)</p>
+        <p>Both are raw logits.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Bounding-box overlap: IoU, then CIoU (1 click step) ===================== -->
+<section class="slide" data-part="yolo" data-steps="1">
+  <div class="nk">
+    <h1 class="slide-title">Bounding-Box Overlap</h1>
+
+    <div class="nk-layer nk-main" style="grid-template-columns:760px 1fr">
+      <div class="nk-diagram" style="width:760px;height:520px">
+        <svg viewBox="0 0 760 520" width="760" height="520" aria-label="A ground-truth box and an overlapping predicted box; the intersection is shaded, then the centre distance rho and the enclosing-box diagonal c are drawn">
+          <rect x="110" y="110" width="520" height="290" fill="none" stroke="#A7A49B" stroke-width="2" stroke-dasharray="8 6" data-show="1"/>
+          <line x1="110" y1="110" x2="630" y2="400" stroke="#A7A49B" stroke-width="2" stroke-dasharray="8 6" data-show="1"/>
+          <rect x="300" y="200" width="110" height="130" fill="#DCE4EC" stroke="none"/>
+          <rect x="110" y="110" width="300" height="220" fill="none" stroke="#1C1C1C" stroke-width="2.5"/>
+          <rect x="300" y="200" width="330" height="200" fill="none" stroke="#2F5E8C" stroke-width="2.5"/>
+          <line x1="260" y1="220" x2="465" y2="300" stroke="#2F5E8C" stroke-width="2.5" data-show="1"/>
+          <circle cx="260" cy="220" r="6" fill="#1C1C1C" data-show="1"/>
+          <circle cx="465" cy="300" r="6" fill="#2F5E8C" data-show="1"/>
+        </svg>
+        <span class="ov-lbl" style="left:110px;top:64px">\(B^{\text{gt}}\)</span>
+        <span class="ov-lbl accent" style="left:592px;top:410px">\(\widehat{B}\)</span>
+        <span class="ov-lbl accent" style="left:318px;top:286px">\(\cap\)</span>
+        <span class="ov-lbl accent" data-show="1" style="left:350px;top:212px">\(\rho\)</span>
+        <span class="ov-lbl quiet" data-show="1" style="left:552px;top:316px">\(c\)</span>
+      </div>
+
+      <div class="nk-explain">
+        <div class="explain" data-show="0">
+          <h2>Intersection over Union</h2>
+          <div class="uses">
+            <span class="label">Ours</span>
+            <span class="apis ours"><code>box_iou</code></span>
+          </div>
+          <p class="eq">\(\boxed{\operatorname{IoU}\big(\widehat{B},B^{\text{gt}}\big)=\dfrac{\big|\widehat{B}\cap B^{\text{gt}}\big|}{\big|\widehat{B}\cup B^{\text{gt}}\big|}\in[0,1]}\)</p>
+          <p>1 for identical boxes, 0 for no overlap. Shaded: the intersection.</p>
+          <p class="note">IoU alone cannot tell non-overlapping predictions apart: they all score 0.</p>
+        </div>
+
+        <div class="explain" data-show="1">
+          <h2>Complete IoU (CIoU)</h2>
+          <div class="uses">
+            <span class="label">Ours</span>
+            <span class="apis ours"><code>complete_iou</code></span>
+          </div>
+          <p class="eq">\(\boxed{\operatorname{CIoU}=\operatorname{IoU}-\dfrac{\rho^2\big(\widehat{\mathbf{b}},\mathbf{b}^{\text{gt}}\big)}{c^2}-\alpha v}\)</p>
+          <p>\(\rho\): distance between the box centres. \(c\): diagonal of the smallest box enclosing both.</p>
+          <p class="eq">\(v=\dfrac{4}{\pi^2}\Big(\arctan\dfrac{w^{\text{gt}}}{h^{\text{gt}}}-\arctan\dfrac{\hat w}{\hat h}\Big)^2,\qquad \alpha=\dfrac{v}{(1-\operatorname{IoU})+v}\)</p>
+          <p>\(v\) penalises different aspect ratios; \(\alpha\) controls its weight.</p>
+          <p class="note">Higher is better, and it can go negative, so the loss uses \(1-\operatorname{CIoU}\).</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Training: assignment and loss (1 click step) ===================== -->
+<section class="slide" data-part="yolo" data-steps="1">
+  <div class="sum">
+    <h1 class="slide-title">Training: Label Assignment and Loss</h1>
+    <p class="lead">\(8{,}400\) candidates but only a few objects per image: first decide which candidates learn from which object.</p>
+
+    <div class="sum-stack">
+    <div class="sum-sec" data-show="0">
+      <div class="sum-head">
+        <h2>Task-aligned label assignment</h2>
+        <div class="uses inline">
+          <span class="label">Ours</span>
+          <span class="apis ours"><code>TaskAlignedAssigner</code><code>complete_iou</code></span>
+        </div>
+      </div>
+      <div class="sum-cols">
+        <div class="sum-col">
+          <h3>Candidates</h3>
+          <p>Anchor points lying strictly inside each ground-truth box.</p>
+        </div>
+        <div class="sum-col">
+          <h3>Alignment score</h3>
+          <p class="eq">\(t=s^{0.5}\,u^{6}\)</p>
+          <p>\(s\): predicted score for the object’s class. \(u=\max(\operatorname{CIoU},0)\): box overlap.</p>
+        </div>
+        <div class="sum-col">
+          <h3>Top 10</h3>
+          <p>Keep the 10 best \(t\) per object. An anchor claimed twice goes to the object it overlaps most; the rest are background.</p>
+        </div>
+        <div class="sum-col">
+          <h3>Soft targets</h3>
+          <p>Class targets are scaled by alignment, so well-localised predictions learn to score higher.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="sum-sec" data-show="1">
+      <div class="sum-head">
+        <h2>Loss</h2>
+        <div class="uses inline">
+          <span class="label">PyTorch</span>
+          <span class="apis"><code>nn.BCEWithLogitsLoss</code></span>
+          <span class="label">Ours</span>
+          <span class="apis ours"><code>YOLOv8Loss</code><code>bbox_loss</code><code>distribution_focal_loss</code></span>
+        </div>
+      </div>
+
+      <div class="loss-top">
+        <p class="big-eq">\(\boxed{\mathcal{L}=7.5\,\mathcal{L}_{\text{box}}+0.5\,\mathcal{L}_{\text{cls}}+1.5\,\mathcal{L}_{\text{dfl}}}\)</p>
+        <p class="defs">\(w_j=\sum_{c}y_{jc}\): soft-target weight<br>\(S=\max\!\big(1,\sum_j w_j\big)\): shared normaliser</p>
+      </div>
+
+      <div>
+        <div class="loss-row">
+          <div class="sym">\(\mathcal{L}_{\text{box}}\)<span class="what">box regression</span></div>
+          <div class="eqs">\(\mathcal{L}_{\text{box}}=\dfrac{1}{S}\displaystyle\sum_{j\in\mathcal{P}}w_j\big[1-\operatorname{CIoU}(\widehat{B}_j,B^{\text{gt}}_j)\big]\)</div>
+          <p class="why">Positive candidates only, weighted by how well they are aligned.</p>
+        </div>
+        <div class="loss-row">
+          <div class="sym">\(\mathcal{L}_{\text{cls}}\)<span class="what">classification</span></div>
+          <div class="eqs">\(\mathcal{L}_{\text{cls}}=-\dfrac{1}{S}\displaystyle\sum_j\sum_{c=1}^{3}\big[y_{jc}\ln p_{jc}+(1-y_{jc})\ln(1-p_{jc})\big]\)</div>
+          <p class="why">Binary cross-entropy over every candidate and class, against the soft targets.</p>
+        </div>
+        <div class="loss-row">
+          <div class="sym">\(\mathcal{L}_{\text{dfl}}\)<span class="what">distribution focal</span></div>
+          <div class="eqs">
+            <span>\(\mathcal{L}_{\text{dfl}}=\dfrac{1}{S}\displaystyle\sum_{j\in\mathcal{P}}w_j\Big[\tfrac{1}{4}\sum_{E\in\{l,t,r,b\}}\operatorname{DFL}(d_{jE},\mathbf{p}_{jE})\Big]\)</span>
+            <span>\(\operatorname{DFL}(d,\mathbf{p})=-\big[(k_r-d)\ln p_{k_l}+(d-k_l)\ln p_{k_r}\big],\quad k_l=\lfloor d\rfloor,\ k_r=k_l+1\)</span>
+          </div>
+          <p class="why">Puts probability on the two bins either side of the true distance \(d\).</p>
+        </div>
+      </div>
+    </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: YOLOv8 — Inference and post-processing ===================== -->
+<section class="slide" data-part="yolo">
+  <div class="sum">
+    <h1 class="slide-title">Inference and Post-Processing</h1>
+    <p class="lead">From \(8{,}400\) candidates to at most \(300\) detections per image.</p>
+
+    <div class="sum-sec" style="margin-top:56px">
+      <div class="sum-head">
+        <h2>Pipeline</h2>
+        <div class="uses inline">
+          <span class="label">Ours</span>
+          <span class="apis ours"><code>postprocess</code><code>batched_nms</code><code>box_iou</code></span>
+        </div>
+      </div>
+      <div class="sum-cols">
+        <div class="sum-col">
+          <h3>Decode</h3>
+          <p class="eq">\(\hat d_E=\sum_k k\,p_{E,k}\)</p>
+          <p>Distances become box corners in input pixels (\(\times s_i\)), clipped to \([0,640]\).</p>
+        </div>
+        <div class="sum-col">
+          <h3>Score</h3>
+          <p class="eq">\(r_j=\max_c\sigma(q_{jc})\)</p>
+          <p>The highest-scoring class becomes the label: one class per candidate.</p>
+        </div>
+        <div class="sum-col">
+          <h3>Filter</h3>
+          <p class="eq">\(r_j&gt;\tau_{\text{conf}}\)</p>
+          <p>\(0.25\) by default, \(0.001\) for mAP curves. Operating thresholds are chosen on validation.</p>
+        </div>
+        <div class="sum-col">
+          <h3>Class-specific NMS</h3>
+          <p class="eq">\(\operatorname{IoU}&gt;0.7\ \Rightarrow\ \text{suppress}\)</p>
+          <p>Keep the best box, drop same-class boxes overlapping it, repeat.</p>
+          <svg class="nms-fig" viewBox="0 0 320 140" width="320" height="140" aria-label="Three overlapping boxes: the highest-scoring one is kept, the two overlapping ones are suppressed">
+            <rect x="30" y="8" width="212" height="118" fill="none" stroke="#A7A49B" stroke-width="2" stroke-dasharray="7 5"/>
+            <rect x="66" y="28" width="196" height="104" fill="none" stroke="#A7A49B" stroke-width="2" stroke-dasharray="7 5"/>
+            <rect x="46" y="18" width="206" height="110" fill="none" stroke="#2F5E8C" stroke-width="3"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="sum-sec" style="margin-top:auto">
+      <div class="sum-head">
+        <h2>Output per image</h2>
+      </div>
+      <p class="big-eq">\(\texttt{boxes}\in\mathbb{R}^{D\times4},\qquad \texttt{scores}\in\mathbb{R}^{D},\qquad \texttt{labels}\in\{1,2,3\}^{D},\qquad D\le300\)</p>
+      <p style="font-size:24px;color:var(--body)">Labels 1, 2, 3 are LED, resistor and capacitor.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== Part: Results & error analysis (placeholder) ===================== -->
+<section class="slide" data-part="results">
+  <div class="basic">
+    <h1 class="slide-title">Results and Error Analysis</h1>
+    <div class="placeholder">Placeholder · Saiful Imran</div>
+  </div>
+</section>
+
+<!-- Persistent roadmap; built by the script below from PARTS -->
+<nav class="roadmap hidden" id="roadmap">
+  <div class="rm-items"><div class="rm-indicator"></div></div>
+  <span class="rm-page"></span>
+</nav>
+
+</div>
+
+<script src="vendor/katex/katex.min.js"></script>
+<script src="vendor/katex/contrib/auto-render.min.js"></script>
+<script>
+  // ---------------------------------------------------------------
+  // Presentation parts, in order. Each slide joins a part through its
+  // data-part attribute; slides without one (the title) hide the roadmap.
+  // A slide with data-steps="N" reveals N extra build steps, one per click.
+  // ---------------------------------------------------------------
+  const PARTS = [
+    { id: "dataset", label: "Problem and dataset",        presenter: "Asher Tan Shih" },
+    { id: "frcnn",   label: "Faster R-CNN",               presenter: "Liu Jiaquan" },
+    { id: "yolo",    label: "YOLOv8",                     presenter: "Choy Wayne" },
+    { id: "results", label: "Results and error analysis", presenter: "Saiful Imran" },
+  ];
+
+  // Render every \( ... \) and \[ ... \] with the local KaTeX copy (works offline).
+  renderMathInElement(document.body, {
+    delimiters: [
+      { left: "\\[", right: "\\]", display: true },
+      { left: "\\(", right: "\\)", display: false }
+    ],
+    throwOnError: false
+  });
+
+  const stage = document.querySelector(".stage");
+  let slides = Array.from(document.querySelectorAll(".slide"));
+  const roadmap = document.getElementById("roadmap");
+  const itemsBox = roadmap.querySelector(".rm-items");
+  const indicator = roadmap.querySelector(".rm-indicator");
+  const pageNo = roadmap.querySelector(".rm-page");
+
+  const stepsOf = slide => parseInt(slide.dataset.steps || "0", 10);
+
+  // Set a slide's build step: drives CSS keyed on data-step, and toggles
+  // every [data-show] element ("2" = only step 2, "1-2" = steps 1..2, "1+" = step 1 onwards).
+  function applyStep(slide, k) {
+    slide.dataset.step = k;
+    slide.querySelectorAll("[data-show]").forEach(el => {
+      const spec = el.dataset.show;
+      let on;
+      if (spec.endsWith("+")) on = k >= parseInt(spec, 10);
+      else if (spec.includes("-")) {
+        const [a, b] = spec.split("-").map(Number);
+        on = k >= a && k <= b;
+      } else on = k === parseInt(spec, 10);
+      el.classList.toggle("on", on);
+    });
+  }
+
+  // Build one roadmap entry per part; clicking jumps to that part's first slide.
+  const items = PARTS.map(part => {
+    const item = document.createElement("div");
+    item.className = "rm-item";
+    item.innerHTML = `<span class="rm-label">${part.label}</span><span class="rm-name">${part.presenter}</span>`;
+    item.addEventListener("click", e => {
+      e.stopPropagation();
+      const first = slides.findIndex(s => s.dataset.part === part.id);
+      if (first >= 0) show(first, 0);
+    });
+    itemsBox.appendChild(item);
+    return item;
+  });
+
+  function markParts(itemEls, activeIndex) {
+    itemEls.forEach((el, i) => {
+      el.classList.toggle("active", i === activeIndex);
+      el.classList.toggle("past", i < activeIndex);
+    });
+  }
+
+  // Static roadmap copies so each page of a PDF export shows where it sits.
+  slides.forEach((slide, i) => {
+    const partIndex = PARTS.findIndex(p => p.id === slide.dataset.part);
+    if (partIndex < 0) return;
+    const copy = roadmap.cloneNode(true);
+    copy.removeAttribute("id");
+    copy.classList.remove("hidden");
+    copy.classList.add("print-copy");
+    copy.querySelector(".rm-indicator").remove();
+    copy.querySelector(".rm-page").textContent = i + 1;
+    markParts(Array.from(copy.querySelectorAll(".rm-item")), partIndex);
+    slide.appendChild(copy);
+  });
+
+  let current = Math.min(Math.max(parseInt(location.hash.slice(1), 10) - 1 || 0, 0), slides.length - 1);
+  let step = 0;
+
+  function fit() {
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    const x = (window.innerWidth - 1920 * scale) / 2;
+    const y = (window.innerHeight - 1080 * scale) / 2;
+    stage.style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+  }
+
+  function updateRoadmap() {
+    const partIndex = PARTS.findIndex(p => p.id === slides[current].dataset.part);
+    roadmap.classList.toggle("hidden", partIndex < 0);
+    pageNo.textContent = current + 1;
+    if (partIndex < 0) return;
+    markParts(items, partIndex);
+    const item = items[partIndex];
+    indicator.style.left = `${item.offsetLeft}px`;
+    indicator.style.width = `${item.offsetWidth - 32}px`;
+  }
+
+  function show(index, atStep = 0) {
+    current = Math.min(Math.max(index, 0), slides.length - 1);
+    step = Math.min(Math.max(atStep, 0), stepsOf(slides[current]));
+    slides.forEach((s, i) => s.classList.toggle("active", i === current));
+    applyStep(slides[current], step);
+    history.replaceState(null, "", `#${current + 1}`);
+    updateRoadmap();
+  }
+
+  function next() {
+    if (step < stepsOf(slides[current])) { step += 1; applyStep(slides[current], step); }
+    else if (current < slides.length - 1) show(current + 1, 0);
+  }
+
+  function prev() {
+    if (step > 0) { step -= 1; applyStep(slides[current], step); }
+    else if (current > 0) show(current - 1, stepsOf(slides[current - 1]));
+  }
+
+  document.addEventListener("keydown", e => {
+    if (["ArrowRight", "ArrowDown", "PageDown", " "].includes(e.key)) { e.preventDefault(); next(); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp"].includes(e.key)) { e.preventDefault(); prev(); }
+    else if (e.key === "Home") show(0, 0);
+    else if (e.key === "End") show(slides.length - 1, 0);
+    else if (e.key === "f" || e.key === "F") {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+      else document.exitFullscreen();
+    }
+  });
+  document.addEventListener("click", e => { if (e.button === 0) next(); });
+
+  // For PDF export, print every build step of a stepped slide as its own page.
+  window.addEventListener("beforeprint", () => {
+    slides.forEach(slide => {
+      applyStep(slide, 0);
+      let after = slide;
+      for (let k = 1; k <= stepsOf(slide); k++) {
+        const clone = slide.cloneNode(true);
+        clone.classList.add("print-clone");
+        clone.classList.remove("active");
+        applyStep(clone, k);
+        after.after(clone);
+        after = clone;
+      }
+    });
+  });
+  window.addEventListener("afterprint", () => {
+    document.querySelectorAll(".print-clone").forEach(c => c.remove());
+    applyStep(slides[current], step);
+  });
+
+  window.addEventListener("resize", fit);
+  fit();
+
+  // Place the indicator on the opening slide without animating it in.
+  roadmap.classList.add("no-anim");
+  show(current, 0);
+  requestAnimationFrame(() => requestAnimationFrame(() => roadmap.classList.remove("no-anim")));
+</script>
+</body>
+</html>
